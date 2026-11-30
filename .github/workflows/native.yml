@@ -33,6 +33,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
       - id: flutter
         run: echo "version=$(cat ../../.flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2

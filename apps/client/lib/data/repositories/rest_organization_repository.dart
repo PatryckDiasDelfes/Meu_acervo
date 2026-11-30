@@ -1,4 +1,4 @@
-import '../../domain/library.dart';
+import '../../core/errors/failure_mapper.dart';
 import '../../domain/organization.dart';
 import '../datasources/organization_remote_datasource.dart';
 
@@ -15,7 +15,7 @@ class RestOrganizationRepository implements OrganizationRepository {
         return Shelf(id: s['id'] as String, name: s['name'] as String);
       }).toList();
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -28,7 +28,7 @@ class RestOrganizationRepository implements OrganizationRepository {
       final data = await _dataSource.loadCopyLocation(acervoId, copyId);
       return _decodeLocation(data);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -48,7 +48,7 @@ class RestOrganizationRepository implements OrganizationRepository {
       );
       return _decodeLocation(data);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -62,7 +62,7 @@ class RestOrganizationRepository implements OrganizationRepository {
       final data = await _dataSource.createShelf(acervoId, shelfId, name);
       return Shelf(id: data['id'] as String, name: data['name'] as String);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -87,7 +87,7 @@ class RestOrganizationRepository implements OrganizationRepository {
             ).toUtc().toIso8601String();
       await _dataSource.createLoan(loanId, copyId, borrowerId, dueAtStr);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -110,7 +110,7 @@ class RestOrganizationRepository implements OrganizationRepository {
         );
       }).toList();
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -128,7 +128,7 @@ class RestOrganizationRepository implements OrganizationRepository {
         );
       }).toList();
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -137,7 +137,7 @@ class RestOrganizationRepository implements OrganizationRepository {
     try {
       await _dataSource.updateLoanState(loanId, action);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -146,7 +146,7 @@ class RestOrganizationRepository implements OrganizationRepository {
     try {
       await _dataSource.markNotificationRead(notificationId);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -156,7 +156,7 @@ class RestOrganizationRepository implements OrganizationRepository {
       final data = await _dataSource.loadMascot();
       return _decodeMascot(data);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -166,7 +166,7 @@ class RestOrganizationRepository implements OrganizationRepository {
       final data = await _dataSource.equipReward(rewardId);
       return _decodeMascot(data);
     } catch (e) {
-      throw OrganizationFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -205,6 +205,4 @@ class RestOrganizationRepository implements OrganizationRepository {
     );
   }
 
-  String _mapError(Object e) =>
-      e is LibraryFailure ? e.message : e.toString();
 }

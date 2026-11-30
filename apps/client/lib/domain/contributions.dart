@@ -1,10 +1,5 @@
 import 'library.dart';
 
-class ContributionFailure implements Exception {
-  const ContributionFailure(this.message);
-  final String message;
-}
-
 abstract interface class ContributionsRepository {
   Future<Edition> submitEdition({
     required String workId,

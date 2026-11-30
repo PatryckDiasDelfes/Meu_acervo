@@ -76,11 +76,6 @@ class Mascot {
   final List<MascotReward> rewards;
 }
 
-class OrganizationFailure implements Exception {
-  const OrganizationFailure(this.message);
-  final String message;
-}
-
 abstract interface class OrganizationRepository {
   Future<List<Shelf>> loadShelves(String acervoId);
   Future<CopyLocation> loadCopyLocation(String acervoId, String copyId);

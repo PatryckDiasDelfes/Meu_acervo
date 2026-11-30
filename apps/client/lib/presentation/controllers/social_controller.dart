@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/errors/app_failure.dart';
 import '../../domain/social.dart';
 
 class SocialController extends ChangeNotifier {
@@ -46,7 +47,7 @@ class SocialController extends ChangeNotifier {
           following = results[2] as List<SocialFollowedAccount>;
         }
       }
-    } on SocialFailure catch (f) {
+    } on AppFailure catch (f) {
       message = f.message;
     } finally {
       busy = false;
@@ -145,7 +146,7 @@ class SocialController extends ChangeNotifier {
     _safeNotify();
     try {
       await fn();
-    } on SocialFailure catch (f) {
+    } on AppFailure catch (f) {
       message = f.message;
     } finally {
       busy = false;
@@ -208,7 +209,7 @@ class CommentsController extends ChangeNotifier {
     _safeNotify();
     try {
       await fn();
-    } on SocialFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
     } finally {
       busy = false;

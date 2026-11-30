@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/errors/app_failure.dart';
 import '../../domain/organization.dart';
 
 // ── CopyActions ──────────────────────────────────────────────────────────────
@@ -74,7 +75,7 @@ class CopyActionsController extends ChangeNotifier {
     _safeNotify();
     try {
       await fn();
-    } on OrganizationFailure catch (f) {
+    } on AppFailure catch (f) {
       message = f.message;
     } finally {
       busy = false;
@@ -117,7 +118,7 @@ class LoansController extends ChangeNotifier {
       ]);
       loans = results[0] as List<Loan>;
       notifications = results[1] as List<LoanNotification>;
-    } on OrganizationFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
     } finally {
       busy = false;
@@ -133,7 +134,7 @@ class LoansController extends ChangeNotifier {
     try {
       await _repository.updateLoanState(loanId, action);
       await load();
-    } on OrganizationFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
       busy = false;
       _safeNotify();
@@ -144,7 +145,7 @@ class LoansController extends ChangeNotifier {
     try {
       await _repository.markNotificationRead(id);
       await load();
-    } on OrganizationFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
       _safeNotify();
     }
@@ -178,7 +179,7 @@ class MascotController extends ChangeNotifier {
     _safeNotify();
     try {
       mascot = await _repository.loadMascot();
-    } on OrganizationFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
     } finally {
       busy = false;
@@ -191,7 +192,7 @@ class MascotController extends ChangeNotifier {
     _safeNotify();
     try {
       mascot = await _repository.equipReward(rewardId);
-    } on OrganizationFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
     } finally {
       busy = false;

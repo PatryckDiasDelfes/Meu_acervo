@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/errors/app_failure.dart';
 import '../../domain/reading.dart';
 import '../page_meter.dart';
 
@@ -149,7 +150,7 @@ class ReadingController extends ChangeNotifier {
     _notify();
     try {
       await operation();
-    } on ReadingFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
     } finally {
       busy = false;

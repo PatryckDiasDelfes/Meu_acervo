@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
+import '../../core/errors/app_failure.dart';
 import '../../domain/contributions.dart';
 import '../../domain/library.dart';
 
@@ -67,7 +68,7 @@ class ContributionsController extends ChangeNotifier {
     _safeNotify();
     try {
       await fn();
-    } on ContributionFailure catch (f) {
+    } on AppFailure catch (f) {
       error = f.message;
     } finally {
       busy = false;

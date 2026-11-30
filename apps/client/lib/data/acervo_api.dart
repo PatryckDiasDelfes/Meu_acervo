@@ -23,7 +23,10 @@ class AcervoApi {
   }) async {
     final token = _accessToken();
     if (token == null) {
-      throw const LibraryFailure('Entre na sua conta para continuar.');
+      throw const LibraryFailure(
+        'Entre na sua conta para continuar.',
+        kind: LibraryFailureKind.auth,
+      );
     }
     final uri = Uri.parse('$_baseUrl/$path').replace(queryParameters: query);
     final headers = {
@@ -48,7 +51,7 @@ class AcervoApi {
               true) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         if (data is Map<String, dynamic> && data['message'] is String) {
-          throw LibraryFailure(data['message'] as String);
+          throw LibraryFailure(data['message'] as String, statusCode: response.statusCode);
         }
       }
       throw LibraryFailure(switch (response.statusCode) {
@@ -58,12 +61,16 @@ class AcervoApi {
         409 => 'Os dados mudaram ou a ação já foi registrada. Atualize e tente novamente.',
         400 => 'Confira os dados informados e tente novamente.',
         _ => 'Serviço temporariamente indisponível. Tente novamente.',
-      });
+      }, statusCode: response.statusCode);
     } on TimeoutException {
-      throw const LibraryFailure('A solicitação demorou. Tente novamente.');
+      throw const LibraryFailure(
+        'A solicitação demorou. Tente novamente.',
+        kind: LibraryFailureKind.network,
+      );
     } on http.ClientException {
       throw const LibraryFailure(
         'Não foi possível conectar. Verifique sua conexão.',
+        kind: LibraryFailureKind.network,
       );
     } on FormatException {
       throw const LibraryFailure('O serviço enviou uma resposta inválida.');

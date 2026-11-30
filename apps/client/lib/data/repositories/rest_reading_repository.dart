@@ -1,4 +1,4 @@
-import '../../domain/library.dart';
+import '../../core/errors/failure_mapper.dart';
 import '../../domain/reading.dart';
 import '../datasources/reading_remote_datasource.dart';
 
@@ -11,7 +11,7 @@ class RestReadingRepository implements ReadingRepository {
     try {
       return await _dataSource.searchWorks(query);
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -40,7 +40,7 @@ class RestReadingRepository implements ReadingRepository {
         }).toList(),
       );
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -55,7 +55,7 @@ class RestReadingRepository implements ReadingRepository {
         dailyTotal: data['dailyTotal'] == true,
       );
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -69,7 +69,7 @@ class RestReadingRepository implements ReadingRepository {
     try {
       await _dataSource.markChapters(workId, chapterIds, read, day);
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -78,7 +78,7 @@ class RestReadingRepository implements ReadingRepository {
     try {
       await _dataSource.markVolume(volumeId, read, day);
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -99,7 +99,7 @@ class RestReadingRepository implements ReadingRepository {
         day,
       );
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -112,7 +112,7 @@ class RestReadingRepository implements ReadingRepository {
     try {
       await _dataSource.registerManualPages(day, pages, dailyTotal);
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -121,7 +121,7 @@ class RestReadingRepository implements ReadingRepository {
     try {
       await _dataSource.setDailyGoal(pages);
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -134,13 +134,11 @@ class RestReadingRepository implements ReadingRepository {
     try {
       await _dataSource.registerReread(chapterId, day, recorded);
     } catch (e) {
-      throw ReadingFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
   @override
   Future<bool> checkPremium() => _dataSource.checkPremium();
 
-  String _mapError(Object e) =>
-      e is LibraryFailure ? e.message : e.toString();
 }

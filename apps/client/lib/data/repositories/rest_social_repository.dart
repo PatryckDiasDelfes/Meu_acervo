@@ -1,4 +1,4 @@
-import '../../domain/library.dart';
+import '../../core/errors/failure_mapper.dart';
 import '../../domain/social.dart';
 import '../datasources/social_remote_datasource.dart';
 
@@ -33,7 +33,7 @@ class RestSocialRepository implements SocialRepository {
         nextOffset: data['nextOffset'] as int?,
       );
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -46,7 +46,7 @@ class RestSocialRepository implements SocialRepository {
         automatic: data['automatic'] == true,
       );
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -56,7 +56,7 @@ class RestSocialRepository implements SocialRepository {
       final data = await _dataSource.loadBlocks();
       return data.cast<String>();
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -72,7 +72,7 @@ class RestSocialRepository implements SocialRepository {
         );
       }).toList();
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -85,7 +85,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.savePost(postId, caption, visibility);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -94,7 +94,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.savePreferences(displayName, automatic);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -103,7 +103,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.toggleLike(postId, active);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -112,7 +112,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.toggleFollow(accountId, active);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -121,7 +121,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.toggleBlock(accountId, active);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -130,7 +130,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.updateVisibility(postId, visibility);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -139,7 +139,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.reportPost(postId, reason);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -160,7 +160,7 @@ class RestSocialRepository implements SocialRepository {
         nextOffset: data['nextOffset'] as int?,
       );
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -173,7 +173,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.addComment(postId, commentId, message);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -182,7 +182,7 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.removeComment(postId, commentId);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -200,7 +200,7 @@ class RestSocialRepository implements SocialRepository {
         );
       }).toList();
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
@@ -213,10 +213,8 @@ class RestSocialRepository implements SocialRepository {
     try {
       await _dataSource.decideModerationReport(activityId, reporterId, decision);
     } catch (e) {
-      throw SocialFailure(_mapError(e));
+      throw mapError(e);
     }
   }
 
-  String _mapError(Object e) =>
-      e is LibraryFailure ? e.message : e.toString();
 }

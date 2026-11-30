@@ -1,5 +1,6 @@
-import '../../domain/contributions.dart';
 import '../../domain/library.dart';
+import '../../domain/contributions.dart';
+import '../../core/errors/failure_mapper.dart';
 import '../datasources/contributions_remote_datasource.dart';
 import '../rest_library_repository.dart';
 
@@ -29,9 +30,7 @@ class RestContributionsRepository implements ContributionsRepository {
       );
       return RestLibraryRepository.decodeEdition(data);
     } catch (e) {
-      throw ContributionFailure(
-        e is LibraryFailure ? e.message : e.toString(),
-      );
+      throw mapError(e);
     }
   }
 
@@ -56,9 +55,7 @@ class RestContributionsRepository implements ContributionsRepository {
         isbn: isbn,
       );
     } catch (e) {
-      throw ContributionFailure(
-        e is LibraryFailure ? e.message : e.toString(),
-      );
+      throw mapError(e);
     }
   }
 }

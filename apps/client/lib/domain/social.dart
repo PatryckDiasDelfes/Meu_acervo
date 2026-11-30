@@ -78,11 +78,6 @@ class ModerationReport {
   final String reason;
 }
 
-class SocialFailure implements Exception {
-  const SocialFailure(this.message);
-  final String message;
-}
-
 abstract interface class SocialRepository {
   Future<SocialFeedPage> loadFeed(int offset, {bool followingOnly = false});
   Future<SocialPreferences> loadPreferences();

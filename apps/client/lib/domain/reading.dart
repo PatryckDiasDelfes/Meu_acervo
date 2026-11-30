@@ -60,11 +60,6 @@ class ReadingDayEntry {
   final int pages;
 }
 
-class ReadingFailure implements Exception {
-  const ReadingFailure(this.message);
-  final String message;
-}
-
 abstract interface class ReadingRepository {
   Future<Map<String, String>> searchWorks(String query);
   Future<ReadingProgress> loadProgress(String workId);

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, StreamableFile } from '@nestjs/common';
-import { Covers } from '../covers/covers.module.js';
+import { Covers } from '../covers/covers.service.js';
 import { Database } from '../database/database.module.js';
 import { DeletionConfirmation } from './dto/deletion-confirmation.dto.js';
 import { Readable } from 'node:stream';

@@ -7,7 +7,9 @@ import { Transform } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import type { PoolClient } from 'pg';
 import { type AccountRequest, AuthModule, SupabaseAuthGuard } from '../auth/auth.module.js';
-import { categories, type Category, Edition } from '../catalog/catalog.module.js';
+import { Edition } from '../catalog/dto/edition.dto.js';
+import { type Category } from '../catalog/catalog.constants.js';
+import { categories } from '../catalog/catalog.constants.js';
 import { Database, DatabaseModule } from '../database/database.module.js';
 
 function clean({ value }: { value: unknown }) {

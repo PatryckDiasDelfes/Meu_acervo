@@ -6,7 +6,9 @@ import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swag
 import { Transform } from 'class-transformer';
 import { IsInt, IsNotEmpty, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { type AccountRequest, AuthModule, SupabaseAuthGuard } from '../auth/auth.module.js';
-import { Edition, PAGE_SIZE, PageQuery } from '../catalog/catalog.module.js';
+import { PAGE_SIZE } from '../catalog/catalog.constants.js';
+import { PageQuery } from '../catalog/dto/page-query.dto.js';
+import { Edition } from '../catalog/dto/edition.dto.js';
 import { Database, DatabaseModule } from '../database/database.module.js';
 
 class Acervo {

@@ -9,13 +9,17 @@ import { productConfig } from './config/product.js';
 export async function createApplication(logging = true): Promise<INestApplication> {
   productConfig();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: logging ? undefined : false });
+  configureApplication(app);
+  return app;
+}
+
+export function configureApplication(app: NestExpressApplication): void {
   app.useBodyParser('json', { limit: '8mb' });
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
   const origins = process.env.CLIENT_ORIGINS?.split(',').map((value) => value.trim()).filter(Boolean);
   if (origins?.length) {
     app.enableCors({ origin: origins });
   }
-  return app;
 }
 
 export function createOpenApiDocument(app: INestApplication) {

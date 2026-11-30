@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 
-import '../../domain/library.dart';
-import 'app_failure.dart';
+import 'package:meu_acervo/core/errors/app_failure.dart';
+import 'package:meu_acervo/core/errors/library_failure.dart';
 
 AppFailure mapError(Object error) {
   if (error is AppFailure) return error;

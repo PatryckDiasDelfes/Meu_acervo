@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'app_colors.dart';
+import 'package:meu_acervo/core/theme/app_colors.dart';
 
 abstract final class AppTheme {
   static ThemeData light() => _build(Brightness.light);
-  static ThemeData dark()  => _build(Brightness.dark);
+  static ThemeData dark() => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
     final colors = ColorScheme.fromSeed(

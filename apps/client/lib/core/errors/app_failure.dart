@@ -4,7 +4,9 @@ sealed class AppFailure implements Exception {
 }
 
 final class NetworkFailure extends AppFailure {
-  const NetworkFailure([super.message = 'Sem conexão. Verifique sua internet.']);
+  const NetworkFailure([
+    super.message = 'Sem conexão. Verifique sua internet.',
+  ]);
 }
 
 final class AuthFailure extends AppFailure {
@@ -16,11 +18,15 @@ final class NotFoundFailure extends AppFailure {
 }
 
 final class PermissionFailure extends AppFailure {
-  const PermissionFailure([super.message = 'Você não tem permissão para esta ação.']);
+  const PermissionFailure([
+    super.message = 'Você não tem permissão para esta ação.',
+  ]);
 }
 
 final class ServerFailure extends AppFailure {
-  const ServerFailure([super.message = 'Erro interno. Tente novamente mais tarde.']);
+  const ServerFailure([
+    super.message = 'Erro interno. Tente novamente mais tarde.',
+  ]);
 }
 
 final class ValidationFailure extends AppFailure {

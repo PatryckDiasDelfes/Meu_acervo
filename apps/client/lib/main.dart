@@ -6,31 +6,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'core/config/app_config.dart';
-import 'core/theme/app_theme.dart';
-import 'data/acervo_api.dart';
-import 'data/datasources/organization_remote_datasource.dart';
-import 'data/datasources/reading_remote_datasource.dart';
-import 'data/datasources/social_remote_datasource.dart';
-import 'data/repositories/rest_organization_repository.dart';
-import 'data/repositories/rest_reading_repository.dart';
-import 'data/repositories/rest_social_repository.dart';
-import 'data/rest_library_repository.dart';
-import 'presentation/account_page.dart';
-import 'presentation/contribution_page.dart';
-import 'presentation/controllers/organization_controller.dart';
-import 'presentation/controllers/reading_controller.dart';
-import 'presentation/controllers/social_controller.dart';
-import 'presentation/library_controller.dart';
-import 'presentation/organization_pages.dart';
-import 'presentation/premium_admin_page.dart';
-import 'presentation/premium_page.dart';
-import 'presentation/reading_page.dart';
-import 'presentation/recovery_page.dart';
-import 'presentation/session_controller.dart';
-import 'presentation/sign_in_page.dart';
-import 'presentation/social_page.dart';
-import 'presentation/workspace_page.dart';
+import 'package:meu_acervo/core/config/app_config.dart';
+import 'package:meu_acervo/core/network/acervo_api.dart';
+import 'package:meu_acervo/core/theme/app_theme.dart';
+import 'package:meu_acervo/features/account/presentation/pages/account_page.dart';
+import 'package:meu_acervo/features/auth/presentation/controllers/session_controller.dart';
+import 'package:meu_acervo/features/auth/presentation/pages/recovery_page.dart';
+import 'package:meu_acervo/features/auth/presentation/pages/sign_in_page.dart';
+import 'package:meu_acervo/features/collection/data/repositories/rest_library_repository.dart';
+import 'package:meu_acervo/features/collection/presentation/controllers/library_controller.dart';
+import 'package:meu_acervo/features/collection/presentation/pages/workspace_page.dart';
+import 'package:meu_acervo/features/contributions/data/datasources/contributions_remote_datasource.dart';
+import 'package:meu_acervo/features/contributions/data/repositories/rest_contributions_repository.dart';
+import 'package:meu_acervo/features/contributions/domain/repositories/contributions_repository.dart';
+import 'package:meu_acervo/features/contributions/presentation/pages/contribution_page.dart';
+import 'package:meu_acervo/features/loans/data/datasources/organization_remote_datasource.dart';
+import 'package:meu_acervo/features/loans/data/repositories/rest_organization_repository.dart';
+import 'package:meu_acervo/features/loans/domain/repositories/organization_repository.dart';
+import 'package:meu_acervo/features/loans/presentation/pages/loans_page.dart';
+import 'package:meu_acervo/features/mascots/presentation/pages/mascot_page.dart';
+import 'package:meu_acervo/features/premium/presentation/pages/premium_admin_page.dart';
+import 'package:meu_acervo/features/premium/presentation/pages/premium_page.dart';
+import 'package:meu_acervo/features/reading/data/datasources/reading_remote_datasource.dart';
+import 'package:meu_acervo/features/reading/data/repositories/rest_reading_repository.dart';
+import 'package:meu_acervo/features/reading/domain/repositories/reading_repository.dart';
+import 'package:meu_acervo/features/reading/presentation/pages/reading_page.dart';
+import 'package:meu_acervo/features/social/data/datasources/social_remote_datasource.dart';
+import 'package:meu_acervo/features/social/data/repositories/rest_social_repository.dart';
+import 'package:meu_acervo/features/social/domain/repositories/social_repository.dart';
+import 'package:meu_acervo/features/social/presentation/pages/social_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,12 +76,15 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
   );
 
   // Repositórios construídos uma vez e reutilizados nas rotas
-  late final _readingRepository =
-      RestReadingRepository(ReadingRemoteDataSource(_api));
-  late final _orgRepository =
-      RestOrganizationRepository(OrganizationRemoteDataSource(_api));
-  late final _socialRepository =
-      RestSocialRepository(SocialRemoteDataSource(_api));
+  late final _readingRepository = RestReadingRepository(
+    ReadingRemoteDataSource(_api),
+  );
+  late final _orgRepository = RestOrganizationRepository(
+    OrganizationRemoteDataSource(_api),
+  );
+  late final _socialRepository = RestSocialRepository(
+    SocialRemoteDataSource(_api),
+  );
 
   late final _router = GoRouter(
     refreshListenable: _session,
@@ -105,82 +112,24 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
       ),
       GoRoute(path: '/conta', builder: (_, _) => const AccountPage()),
 
-      // Paginômetro — só leitura de páginas do dia
       GoRoute(
         path: '/paginometro',
-        builder: (_, _) => ChangeNotifierProvider(
-          create: (_) {
-            final c = ReadingController(_readingRepository);
-            unawaited(c.initialize(meterOnly: true));
-            return c;
-          },
-          child: const _ReadingPageWrapper(meterOnly: true),
-        ),
+        builder: (_, _) => const ReadingPage(meterOnly: true),
       ),
-
-      // Leitura completa
       GoRoute(
         path: '/leitura',
-        builder: (_, state) {
-          final work = state.uri.queryParameters['obra'];
-          final title = state.uri.queryParameters['titulo'];
-          return ChangeNotifierProvider(
-            create: (_) {
-              final c = ReadingController(_readingRepository);
-              unawaited(c.initialize(initialWork: work, initialTitle: title));
-              return c;
-            },
-            child: _ReadingPageWrapper(
-              initialWork: work,
-              initialTitle: title,
-            ),
-          );
-        },
-      ),
-
-      // Empréstimos
-      GoRoute(
-        path: '/emprestimos',
-        builder: (_, _) => ChangeNotifierProvider(
-          create: (_) {
-            final c = LoansController(_orgRepository);
-            unawaited(c.load());
-            return c;
-          },
-          child: const _LoansPageWrapper(),
+        builder: (_, state) => ReadingPage(
+          initialWork: state.uri.queryParameters['obra'],
+          initialTitle: state.uri.queryParameters['titulo'],
         ),
       ),
-
-      // Mascote
-      GoRoute(
-        path: '/mascote',
-        builder: (_, _) => ChangeNotifierProvider(
-          create: (_) {
-            final c = MascotController(_orgRepository);
-            unawaited(c.load());
-            return c;
-          },
-          child: const _MascotPageWrapper(),
-        ),
-      ),
-
+      GoRoute(path: '/emprestimos', builder: (_, _) => const LoansPage()),
+      GoRoute(path: '/mascote', builder: (_, _) => const MascotPage()),
       GoRoute(
         path: '/solicitacoes',
         builder: (_, _) => ContributionsPage(api: _api),
       ),
-
-      // Social
-      GoRoute(
-        path: '/social',
-        builder: (_, _) => ChangeNotifierProvider(
-          create: (_) {
-            final c = SocialController(_socialRepository);
-            unawaited(c.load());
-            return c;
-          },
-          child: const _SocialPageWrapper(),
-        ),
-      ),
+      GoRoute(path: '/social', builder: (_, _) => const SocialPage()),
 
       GoRoute(
         path: '/premium',
@@ -193,8 +142,7 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
         builder: (_, _) => ChangeNotifierProvider(
           key: ValueKey(_session.session?.user.id),
           create: (_) {
-            final controller =
-                LibraryController(RestLibraryRepository(_api));
+            final controller = LibraryController(RestLibraryRepository(_api));
             unawaited(controller.initialize());
             return controller;
           },
@@ -209,8 +157,17 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider.value(
     value: _session,
-    child: Provider.value(
-      value: _api,
+    child: MultiProvider(
+      providers: [
+        Provider<AcervoApi>.value(value: _api),
+        Provider<ReadingRepository>.value(value: _readingRepository),
+        Provider<OrganizationRepository>.value(value: _orgRepository),
+        Provider<SocialRepository>.value(value: _socialRepository),
+        Provider<ContributionsRepository>(
+          create: (_) =>
+              RestContributionsRepository(ContributionsRemoteDataSource(_api)),
+        ),
+      ],
       child: MaterialApp.router(
         title: 'Meu Acervo',
         debugShowCheckedModeBanner: false,
@@ -233,61 +190,6 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
     super.dispose();
   }
 }
-
-// ── Wrappers para rotas que usam Provider ─────────────────────────────────────
-// Necessários porque as páginas ainda recebem AcervoApi diretamente
-// como parâmetro de construção (compatibilidade com WorkspacePage e dialogs).
-// Podem ser removidos futuramente quando todas as páginas leram do Provider.
-
-class _ReadingPageWrapper extends StatelessWidget {
-  const _ReadingPageWrapper({
-    this.meterOnly = false,
-    this.initialWork,
-    this.initialTitle,
-  });
-  final bool meterOnly;
-  final String? initialWork;
-  final String? initialTitle;
-
-  @override
-  Widget build(BuildContext context) => Consumer<ReadingController>(
-    builder: (context, controller, _) {
-      final api = context.read<AcervoApi>();
-      return ReadingPage(
-        api: api,
-        meterOnly: meterOnly,
-        initialWork: initialWork,
-        initialTitle: initialTitle,
-      );
-    },
-  );
-}
-
-class _LoansPageWrapper extends StatelessWidget {
-  const _LoansPageWrapper();
-
-  @override
-  Widget build(BuildContext context) =>
-      LoansPage(api: context.read<AcervoApi>());
-}
-
-class _MascotPageWrapper extends StatelessWidget {
-  const _MascotPageWrapper();
-
-  @override
-  Widget build(BuildContext context) =>
-      MascotPage(api: context.read<AcervoApi>());
-}
-
-class _SocialPageWrapper extends StatelessWidget {
-  const _SocialPageWrapper();
-
-  @override
-  Widget build(BuildContext context) =>
-      SocialPage(api: context.read<AcervoApi>());
-}
-
-// ── SetupRequiredApp ──────────────────────────────────────────────────────────
 
 class SetupRequiredApp extends StatelessWidget {
   const SetupRequiredApp({super.key});

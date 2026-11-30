@@ -2,12 +2,27 @@ name: Builds nativos
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Plataforma para compilar
+        type: choice
+        options:
+          - android
+          - ios
+          - both
+        default: android
+  pull_request:
+    paths:
+      - '.github/workflows/native.yml'
+      - '.flutter-version'
+      - 'apps/client/**'
 
 permissions:
   contents: read
 
 jobs:
   android:
+    if: github.event_name == 'pull_request' || inputs.platform != 'ios'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -26,9 +41,34 @@ jobs:
           cache: true
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
       - run: flutter pub get --enforce-lockfile
-      - run: flutter build apk --debug --no-pub
+      - name: Gerar APK de teste
+        env:
+          SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.SUPABASE_URL || '' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.SUPABASE_PUBLISHABLE_KEY || '' }}
+          API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.API_BASE_URL || '' }}
+        run: |
+          defines=()
+          if [[ -n "$SUPABASE_URL$SUPABASE_PUBLISHABLE_KEY$API_BASE_URL" ]]; then
+            if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_PUBLISHABLE_KEY" || -z "$API_BASE_URL" ]]; then
+              echo "::error::Configure as três variáveis do aplicativo ou deixe todas vazias."
+              exit 1
+            fi
+            defines+=(
+              "--dart-define=SUPABASE_URL=$SUPABASE_URL"
+              "--dart-define=SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY"
+              "--dart-define=API_BASE_URL=$API_BASE_URL"
+            )
+          fi
+          flutter build apk --debug --no-pub "${defines[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meu-acervo-android-debug
+          path: apps/client/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
 
   ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
     runs-on: macos-latest
     defaults:
       run:

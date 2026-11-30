@@ -56,6 +56,23 @@ de outra conta. No menu ficam **Empréstimos** e **Mascote**.
 Com um acervo selecionado, use **Importar e exportar** para salvar
 CSV/JSON ou visualizar uma mesclagem antes de confirmar.
 
+## APK Android pelo GitHub
+
+Na aba **Actions**, abra **Builds nativos**, escolha **Run workflow** e
+selecione **android**. Quando a execução terminar, baixe
+**meu-acervo-android-debug** em **Artifacts**. Extraia `app-debug.apk`
+e abra o arquivo no celular Android para instalar a versão de teste.
+Os PRs que alteram o cliente também geram esse artefato.
+
+Para entrar e usar o acervo no celular, configure as variáveis do
+repositório em **Settings → Secrets and variables → Actions → Variables**.
+
+- `SUPABASE_URL` e `API_BASE_URL` devem apontar para endereços HTTPS acessíveis pelo celular.
+- `SUPABASE_PUBLISHABLE_KEY` recebe a chave pública Publishable do Supabase.
+
+Dispare uma nova execução manual após configurar as três variáveis. O APK
+compilado com as variáveis vazias abre a tela de configuração do Meu Acervo.
+
 ## Verificações do Flutter
 
 ```sh

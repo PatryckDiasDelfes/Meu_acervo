@@ -11,6 +11,15 @@ on:
           - ios
           - both
         default: android
+      supabase_url:
+        description: URL do Supabase
+        type: string
+      supabase_publishable_key:
+        description: Chave pública Publishable do Supabase
+        type: string
+      api_base_url:
+        description: URL HTTPS da API
+        type: string
   pull_request:
     paths:
       - '.github/workflows/native.yml'
@@ -46,9 +55,9 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Gerar APK de teste
         env:
-          SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.SUPABASE_URL || '' }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.SUPABASE_PUBLISHABLE_KEY || '' }}
-          API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.API_BASE_URL || '' }}
+          SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && (inputs.supabase_url || vars.SUPABASE_URL) || '' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'workflow_dispatch' && (inputs.supabase_publishable_key || vars.SUPABASE_PUBLISHABLE_KEY) || '' }}
+          API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && (inputs.api_base_url || vars.API_BASE_URL) || '' }}
         run: |
           defines=()
           if [[ -n "$SUPABASE_URL$SUPABASE_PUBLISHABLE_KEY$API_BASE_URL" ]]; then

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'data/acervo_api.dart';
 import 'data/datasources/organization_remote_datasource.dart';
@@ -33,17 +34,21 @@ import 'presentation/workspace_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-  const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
-  const api = String.fromEnvironment('API_BASE_URL');
-
-  if (supabaseUrl.isEmpty || key.isEmpty || api.isEmpty) {
+  if (!AppConfig.isConfigured) {
     runApp(const SetupRequiredApp());
     return;
   }
 
-  await Supabase.initialize(url: supabaseUrl, publishableKey: key);
-  runApp(MeuAcervoApp(auth: Supabase.instance.client.auth, apiUrl: api));
+  await Supabase.initialize(
+    url: AppConfig.supabaseUrl,
+    publishableKey: AppConfig.supabasePublishableKey,
+  );
+  runApp(
+    MeuAcervoApp(
+      auth: Supabase.instance.client.auth,
+      apiUrl: AppConfig.apiBaseUrl,
+    ),
+  );
 }
 
 class MeuAcervoApp extends StatefulWidget {

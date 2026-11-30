@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/config/app_config.dart';
+
 class SessionController extends ChangeNotifier {
   SessionController(this._auth) {
     _subscription = _auth.onAuthStateChange.listen((state) {
@@ -18,7 +20,7 @@ class SessionController extends ChangeNotifier {
   bool recovering = false;
 
   Future<void> sendPasswordReset(String email) {
-    const redirect = String.fromEnvironment('AUTH_RECOVERY_REDIRECT');
+    const redirect = AppConfig.authRecoveryRedirect;
     return _auth.resetPasswordForEmail(
       email,
       redirectTo: redirect.isEmpty

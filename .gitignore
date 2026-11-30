@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+supabase/.branches/
+supabase/.temp/
+
+# Arquivos privados de desenvolvimento
+tooling/dev/.covers/

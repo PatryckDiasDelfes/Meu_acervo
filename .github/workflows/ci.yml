@@ -25,7 +25,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npm run openapi
+      - name: Verificar OpenAPI atualizado
+        run: |
+          npm run openapi
+          if ! diff -u ../../docs/api/openapi.json dist/openapi.json; then
+            echo "OpenAPI desatualizado. Rode npm run openapi e atualize docs/api/openapi.json."
+            exit 1
+          fi
       - run: npm audit --audit-level=high
 
   flutter:

@@ -2,11 +2,18 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_failure.dart';
 import '../../domain/reading.dart';
+import '../../domain/usecases/mark_chapters_usecase.dart';
+import '../../domain/usecases/mark_volume_usecase.dart';
+import '../../domain/usecases/register_manual_pages_usecase.dart';
 import '../page_meter.dart';
 
 class ReadingController extends ChangeNotifier {
   ReadingController(this._repository);
   final ReadingRepository _repository;
+
+  late final _markChapters = MarkChaptersUseCase(_repository);
+  late final _markVolume = MarkVolumeUseCase(_repository);
+  late final _registerManualPages = RegisterManualPagesUseCase(_repository);
 
   Map<String, String> works = {};
   ReadingProgress? progress;
@@ -77,17 +84,22 @@ class ReadingController extends ChangeNotifier {
   Future<void> markChapters(List<String> ids, bool read) async {
     if (workId == null) return;
     await _run(() async {
-      await _repository.markChapters(workId!, ids, read, day);
-      await _loadProgress();
-      await _loadPages();
+      final result = await _markChapters(
+        workId: workId!, chapterIds: ids, read: read, day: day,
+      );
+      progress = result.progress;
+      pages = result.pages;
     });
   }
 
   Future<void> markVolume(String volumeId, bool read) async {
+    if (workId == null) return;
     await _run(() async {
-      await _repository.markVolume(volumeId, read, day);
-      await _loadProgress();
-      await _loadPages();
+      final result = await _markVolume(
+        workId: workId!, volumeId: volumeId, read: read, day: day,
+      );
+      progress = result.progress;
+      pages = result.pages;
     });
   }
 
@@ -112,8 +124,7 @@ class ReadingController extends ChangeNotifier {
 
   Future<void> registerManualPages(int pageCount, bool dailyTotal) async {
     await _run(() async {
-      await _repository.registerManualPages(day, pageCount, dailyTotal);
-      await _loadPages();
+      pages = await _registerManualPages(day, pageCount, dailyTotal);
     });
   }
 

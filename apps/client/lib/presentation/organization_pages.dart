@@ -135,15 +135,7 @@ class _CopyActionsDialogState extends State<CopyActionsDialog> {
   }
 
   void _lend() {
-    final recipient = _borrower.text.trim();
-    if (!RegExp(r'^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$')
-        .hasMatch(recipient)) {
-      setState(
-        () => _controller.message = 'Informe um código de conta válido.',
-      );
-      return;
-    }
-    _controller.createLoan(_loanId, recipient, _dueDate);
+    _controller.createLoan(_loanId, _borrower.text, _dueDate);
   }
 
   @override

@@ -2,12 +2,15 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_failure.dart';
 import '../../domain/organization.dart';
+import '../../domain/usecases/create_loan_usecase.dart';
+import '../../domain/usecases/update_loan_state_usecase.dart';
 
 // ── CopyActions ──────────────────────────────────────────────────────────────
 
 class CopyActionsController extends ChangeNotifier {
   CopyActionsController(this._repository, this._acervoId, this._copyId);
   final OrganizationRepository _repository;
+  late final _createLoan = CreateLoanUseCase(_repository);
   final String _acervoId;
   final String _copyId;
 
@@ -57,8 +60,10 @@ class CopyActionsController extends ChangeNotifier {
     DateTime? dueAt,
   ) async {
     await _run(() async {
-      await _repository.createLoan(loanId, _copyId, borrowerId, dueAt);
-      await load();
+      location = await _createLoan(
+        loanId: loanId, acervoId: _acervoId, copyId: _copyId,
+        borrowerId: borrowerId, dueAt: dueAt,
+      );
       message = 'Empréstimo registrado. Aguardando confirmação de recebimento.';
     });
   }
@@ -100,6 +105,8 @@ class LoansController extends ChangeNotifier {
   LoansController(this._repository);
   final OrganizationRepository _repository;
 
+  late final _updateLoanState = UpdateLoanStateUseCase(_repository);
+
   List<Loan> loans = [];
   List<LoanNotification> notifications = [];
   bool busy = false;
@@ -132,10 +139,12 @@ class LoansController extends ChangeNotifier {
     error = null;
     _safeNotify();
     try {
-      await _repository.updateLoanState(loanId, action);
-      await load();
+      final result = await _updateLoanState(loanId, action);
+      loans = result.loans;
+      notifications = result.notifications;
     } on AppFailure catch (f) {
       error = f.message;
+    } finally {
       busy = false;
       _safeNotify();
     }

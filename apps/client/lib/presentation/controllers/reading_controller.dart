@@ -1,0 +1,169 @@
+import 'package:flutter/foundation.dart';
+
+import '../../domain/reading.dart';
+import '../page_meter.dart';
+
+class ReadingController extends ChangeNotifier {
+  ReadingController(this._repository);
+  final ReadingRepository _repository;
+
+  Map<String, String> works = {};
+  ReadingProgress? progress;
+  ReadingPages? pages;
+  String? workId;
+  String? workTitle;
+  bool isPremium = false;
+  bool busy = false;
+  String? error;
+  DateTime? selectedDate;
+  bool disposed = false;
+
+  String get day =>
+      selectedDate?.toIso8601String().substring(0, 10) ?? pageMeterDay();
+
+  Future<void> initialize({
+    bool meterOnly = false,
+    String? initialWork,
+    String? initialTitle,
+  }) async {
+    workId = initialWork;
+    workTitle = initialTitle;
+    await _run(() async {
+      await _loadPages();
+      if (meterOnly) return;
+      isPremium = await _repository.checkPremium();
+      if (workId == null) {
+        await _loadWorks();
+      } else {
+        await loadProgress();
+      }
+    });
+  }
+
+  Future<void> searchWorks(String query) async {
+    await _run(() async {
+      works = await _repository.searchWorks(query);
+    });
+  }
+
+  Future<void> selectWork(String id, String title) async {
+    await _run(() async {
+      workId = id;
+      workTitle = title;
+      progress = null;
+      works = {};
+      await loadProgress();
+    });
+  }
+
+  Future<void> loadProgress() async {
+    if (workId == null) return;
+    await _run(() => _loadProgress());
+  }
+
+  Future<void> reloadPages() async {
+    await _run(_loadPages);
+  }
+
+  Future<void> changeDay(DateTime date) async {
+    await _run(() async {
+      selectedDate = date;
+      pages = null;
+      await _loadPages();
+    });
+  }
+
+  Future<void> markChapters(List<String> ids, bool read) async {
+    if (workId == null) return;
+    await _run(() async {
+      await _repository.markChapters(workId!, ids, read, day);
+      await _loadProgress();
+      await _loadPages();
+    });
+  }
+
+  Future<void> markVolume(String volumeId, bool read) async {
+    await _run(() async {
+      await _repository.markVolume(volumeId, read, day);
+      await _loadProgress();
+      await _loadPages();
+    });
+  }
+
+  Future<void> markRange(
+    String firstChapterId,
+    String lastChapterId,
+    bool read,
+  ) async {
+    if (workId == null) return;
+    await _run(() async {
+      await _repository.markRange(
+        workId!,
+        firstChapterId,
+        lastChapterId,
+        read,
+        day,
+      );
+      await _loadProgress();
+      await _loadPages();
+    });
+  }
+
+  Future<void> registerManualPages(int pageCount, bool dailyTotal) async {
+    await _run(() async {
+      await _repository.registerManualPages(day, pageCount, dailyTotal);
+      await _loadPages();
+    });
+  }
+
+  Future<void> setDailyGoal(int pageCount) async {
+    await _run(() async {
+      await _repository.setDailyGoal(pageCount);
+      await _loadPages();
+    });
+  }
+
+  Future<void> registerReread(String chapterId, bool recorded) async {
+    await _run(() async {
+      await _repository.registerReread(chapterId, day, recorded);
+      await _loadPages();
+    });
+  }
+
+  Future<void> _loadWorks() async {
+    works = await _repository.searchWorks('');
+  }
+
+  Future<void> _loadProgress() async {
+    progress = await _repository.loadProgress(workId!);
+  }
+
+  Future<void> _loadPages() async {
+    pages = await _repository.loadPages(day);
+  }
+
+  Future<void> _run(Future<void> Function() operation) async {
+    if (busy) return;
+    busy = true;
+    error = null;
+    _notify();
+    try {
+      await operation();
+    } on ReadingFailure catch (f) {
+      error = f.message;
+    } finally {
+      busy = false;
+      _notify();
+    }
+  }
+
+  void _notify() {
+    if (!disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    disposed = true;
+    super.dispose();
+  }
+}

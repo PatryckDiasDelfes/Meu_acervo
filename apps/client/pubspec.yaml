@@ -1,0 +1,34 @@
+name: meu_acervo
+description: Catálogo pessoal de livros, mangás e quadrinhos.
+publish_to: none
+version: 0.9.0+9
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  provider: ^6.1.5
+  go_router: ^17.0.0
+  supabase_flutter: ^2.12.0
+  http: ^1.6.0
+  uuid: ^4.5.2
+  file_selector: ^1.1.0
+  image_picker: ^1.2.1
+  url_launcher: ^6.3.3
+  file_saver: ^0.3.1
+  shared_preferences: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Space Grotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk.ttf

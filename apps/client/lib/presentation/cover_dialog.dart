@@ -1,0 +1,151 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/acervo_api.dart';
+import '../domain/library.dart';
+
+class CoverDialog extends StatefulWidget {
+  const CoverDialog({super.key, required this.edition, required this.api});
+
+  final Edition edition;
+  final AcervoApi api;
+
+  @override
+  State<CoverDialog> createState() => _CoverDialogState();
+}
+
+class _CoverDialogState extends State<CoverDialog> {
+  final _picker = ImagePicker();
+  Uint8List? _image;
+  Uint8List? _candidate;
+  String? _message;
+  bool _busy = false;
+  int? _maxBytes;
+
+  String get _path => 'catalog/editions/${widget.edition.id}/cover';
+
+  @override
+  void initState() {
+    super.initState();
+    _run(_load);
+  }
+
+  Future<void> _load() async {
+    final settings = await widget.api.request(
+      'catalog/covers/settings',
+    ) as Map<String, dynamic>;
+    _maxBytes = (settings['maxBytes'] as num).toInt();
+    _image = await widget.api.request(
+      _path,
+      bytes: true,
+      acceptMissing: true,
+    ) as Uint8List?;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await action();
+    } on LibraryFailure catch (failure) {
+      _message = failure.message;
+    } catch (_) {
+      _message = 'Não foi possível abrir a câmera ou ler a imagem.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _pick(ImageSource source) => _run(() async {
+    final chosen = await _picker.pickImage(
+      source: source,
+      maxWidth: 1500,
+      maxHeight: 1800,
+      imageQuality: 90,
+    );
+    if (chosen == null) return;
+    final maximum = _maxBytes;
+    if (maximum != null && await chosen.length() > maximum) {
+      final megabytes = (maximum / (1024 * 1024))
+          .toStringAsFixed(2)
+          .replaceAll('.', ',');
+      _message = 'Escolha uma imagem com até $megabytes MB.';
+      return;
+    }
+    _candidate = await chosen.readAsBytes();
+  });
+
+  void _save() => _run(() async {
+    await widget.api.request(_path, body: {'data': base64Encode(_candidate!)});
+    _candidate = null;
+    await _load();
+    _message = 'Capa privada salva.';
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _candidate ?? _image;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text('Capa privada da edição'),
+        scrollable: true,
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.edition.title),
+              const SizedBox(height: 12),
+              if (image != null)
+                Image.memory(
+                  image,
+                  height: 210,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Capa da edição',
+                  errorBuilder: (_, _, _) =>
+                      const Text('A imagem não pôde ser exibida.'),
+                ),
+              if (image == null && !_busy)
+                const Text('Esta edição ainda não tem uma capa na sua conta.'),
+              if (_busy) const LinearProgressIndicator(),
+              if (_message case final message?)
+                Semantics(liveRegion: true, child: Text(message)),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: _busy ? null : () => _pick(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Galeria'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _busy ? null : () => _pick(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Câmera'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            child: const Text('Fechar'),
+          ),
+          FilledButton(
+            onPressed: _busy || _candidate == null ? null : _save,
+            child: const Text('Salvar capa'),
+          ),
+        ],
+      ),
+    );
+  }
+}

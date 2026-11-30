@@ -1,0 +1,79 @@
+name: meu-acervo-dev
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?gere o arquivo .env}
+      AUTH_DATABASE_PASSWORD: ${AUTH_DATABASE_PASSWORD:?gere o arquivo .env}
+      BACKEND_DATABASE_PASSWORD: ${BACKEND_DATABASE_PASSWORD:?gere o arquivo .env}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ../../supabase/migrations/20261127000000_create_domain_schemas.sql:/docker-entrypoint-initdb.d/010-schemas.sql:ro
+      - ../../supabase/migrations/20261127000100_catalog_and_collection.sql:/docker-entrypoint-initdb.d/020-acervo.sql:ro
+      - ../../supabase/migrations/20261127000200_reading.sql:/docker-entrypoint-initdb.d/021-reading.sql:ro
+      - ../../supabase/migrations/20261127000300_organization.sql:/docker-entrypoint-initdb.d/022-organization.sql:ro
+      - ../../supabase/migrations/20261127000400_portability.sql:/docker-entrypoint-initdb.d/023-portability.sql:ro
+      - ../../supabase/migrations/20261127000500_loan_notifications.sql:/docker-entrypoint-initdb.d/024-notifications.sql:ro
+      - ../../supabase/migrations/20261127000600_catalog_contributions.sql:/docker-entrypoint-initdb.d/025-contributions.sql:ro
+      - ../../supabase/migrations/20261127000700_social_feed.sql:/docker-entrypoint-initdb.d/026-social.sql:ro
+      - ../../supabase/migrations/20261127000800_editions_and_progression.sql:/docker-entrypoint-initdb.d/027-editions-and-xp.sql:ro
+      - ../../supabase/migrations/20261127000900_social_interactions.sql:/docker-entrypoint-initdb.d/028-interactions.sql:ro
+      - ../../supabase/migrations/20261127001000_mercado_pago.sql:/docker-entrypoint-initdb.d/029-billing.sql:ro
+      - ../../supabase/migrations/20261127001100_separate_billing_modes.sql:/docker-entrypoint-initdb.d/030-billing-modes.sql:ro
+      - ../../supabase/migrations/20261127001200_loan_deadlines_and_mascot_rewards.sql:/docker-entrypoint-initdb.d/031-loans-and-rewards.sql:ro
+      - ../../supabase/migrations/20261127001300_account_privacy.sql:/docker-entrypoint-initdb.d/032-account-privacy.sql:ro
+      - ../../supabase/migrations/20261127001400_privacy_reading_premium.sql:/docker-entrypoint-initdb.d/033-privacy-reading-premium.sql:ro
+      - ../../supabase/migrations/20261128001500_premium_account_lookup.sql:/docker-entrypoint-initdb.d/034-premium-account-lookup.sql:ro
+      - ../../supabase/seed/dev.sql:/docker-entrypoint-initdb.d/030-seed.sql:ro
+      - ./init-roles.sh:/docker-entrypoint-initdb.d/040-roles.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 25
+
+  auth:
+    image: public.ecr.aws/supabase/gotrue:v2.186.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      API_EXTERNAL_URL: http://127.0.0.1:55421/auth/v1
+      DB_NAMESPACE: auth
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${AUTH_DATABASE_PASSWORD}@db:5432/postgres?sslmode=disable
+      GOTRUE_SITE_URL: http://127.0.0.1:8080
+      GOTRUE_URI_ALLOW_LIST: app.meuacervo://auth/recovery
+      GOTRUE_JWT_SECRET: ${SUPABASE_JWT_SECRET:?gere o arquivo .env}
+      GOTRUE_JWT_ISSUER: http://127.0.0.1:55421/auth/v1
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_SMTP_HOST: mail
+      GOTRUE_SMTP_PORT: 1025
+      GOTRUE_SMTP_ADMIN_EMAIL: conta@example.test
+      GOTRUE_SMTP_SENDER_NAME: Meu Acervo
+
+  mail:
+    image: axllent/mailpit:v1.27.10
+    ports:
+      - "127.0.0.1:55424:8025"
+
+  gateway:
+    image: nginx:alpine
+    depends_on:
+      - auth
+    ports:
+      - "127.0.0.1:55421:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  db-data:

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/theme/app_theme.dart';
 import 'data/acervo_api.dart';
 import 'data/datasources/organization_remote_datasource.dart';
 import 'data/datasources/reading_remote_datasource.dart';
@@ -43,23 +44,6 @@ Future<void> main() async {
 
   await Supabase.initialize(url: supabaseUrl, publishableKey: key);
   runApp(MeuAcervoApp(auth: Supabase.instance.client.auth, apiUrl: api));
-}
-
-ThemeData _theme(Brightness brightness) {
-  final colors = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF2457C5),
-    brightness: brightness,
-  );
-  return ThemeData(
-    colorScheme: colors,
-    fontFamily: 'Space Grotesk',
-    scaffoldBackgroundColor: brightness == Brightness.light
-        ? const Color(0xFFF7F3E8)
-        : colors.surface,
-    inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-  );
 }
 
 class MeuAcervoApp extends StatefulWidget {
@@ -229,8 +213,8 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
         supportedLocales: const [Locale('pt', 'BR')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         themeMode: ThemeMode.system,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
         routerConfig: _router,
       ),
     ),
@@ -301,14 +285,14 @@ class _SocialPageWrapper extends StatelessWidget {
 // ── SetupRequiredApp ──────────────────────────────────────────────────────────
 
 class SetupRequiredApp extends StatelessWidget {
-  const SetupRequiredApp();
+  const SetupRequiredApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Meu Acervo',
     debugShowCheckedModeBanner: false,
-    theme: _theme(Brightness.light),
-    darkTheme: _theme(Brightness.dark),
+    theme: AppTheme.light(),
+    darkTheme: AppTheme.dark(),
     home: const Scaffold(
       body: Center(
         child: Padding(

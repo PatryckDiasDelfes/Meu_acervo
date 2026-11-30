@@ -52,7 +52,7 @@ class OrganizationRemoteDataSource {
       body: {
         'borrowerId': borrowerId,
         'copyId': copyId,
-        if (dueAt != null) 'dueAt': dueAt,
+        'dueAt': ?dueAt,
       },
     );
   }

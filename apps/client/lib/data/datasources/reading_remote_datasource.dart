@@ -1,4 +1,3 @@
-import '../../domain/reading.dart';
 import '../acervo_api.dart';
 import '../../domain/library.dart';
 

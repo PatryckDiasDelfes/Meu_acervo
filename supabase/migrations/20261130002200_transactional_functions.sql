@@ -23,7 +23,8 @@ begin
   if p_borrower_id = v_owner then
     raise exception 'Escolha outra conta.' using errcode = 'P0003';
   end if;
-  if not loans.account_exists(p_borrower_id) then
+  perform 1 from auth.users where id = p_borrower_id for key share;
+  if not found then
     raise exception 'Conta destinatária não encontrada.' using errcode = 'P0001';
   end if;
 
@@ -124,6 +125,12 @@ begin
   perform 1 from auth.users where id=account for update;
   if exists(select 1 from system.mp_subscriptions where owner_id=account and status not in ('cancelled','failed')) then
     raise exception 'Open subscription';
+  end if;
+
+  if exists (select 1 from loans.loans
+    where owner_id = account and state not in ('returned', 'cancelled'))
+  then
+    raise exception 'Existem empréstimos ativos. Resolva-os antes de excluir a conta.' using errcode = 'P0008';
   end if;
 
   perform system.log_operation(account, 'account_deletion', 'accounts', account::text);

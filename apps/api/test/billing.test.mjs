@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { decodeJwt, SignJWT } from 'jose';
 import { createApplication } from '../dist/application.js';
-import { MercadoPago } from '../dist/billing/billing.module.js';
+import { MercadoPago } from '../dist/billing/mercado-pago.service.js';
 
 const configured = Boolean(process.env.DATABASE_URL && process.env.SUPABASE_URL && process.env.SUPABASE_JWT_SECRET);
 test('Mercado Pago só habilita Premium após pagamento confirmado e revoga no estorno', {skip: !configured}, async () => {

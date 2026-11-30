@@ -1,5 +1,5 @@
 import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { Billing } from '../billing/billing.module.js';
+import { Billing } from '../billing/billing.service.js';
 import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Goal } from './dto/goal.dto.js';
 import { ManualPages } from './dto/manual-pages.dto.js';

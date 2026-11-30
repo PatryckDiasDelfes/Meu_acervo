@@ -1,0 +1,245 @@
+# Meu Acervo — API e banco de dados
+
+A implantação no Supabase hospedado ficou para uma etapa posterior.
+O desenvolvimento e os testes continuam no PostgreSQL e no Supabase Auth
+locais. As alterações da estrutura ficam versionadas em
+`supabase/migrations/`. Quando for hora de publicar, aplique as migrações
+da versão que realmente será implantada.
+
+## 1. Desenvolvimento local
+
+Use Docker com Compose e a versão de Node indicada em `.nvmrc`.
+Execute os comandos a partir da raiz do repositório.
+
+```sh
+node tooling/dev/create-env.mjs
+docker compose -f tooling/dev/compose.yaml up -d
+curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:55421/auth/v1/health
+```
+
+O Compose roda PostgreSQL e Supabase Auth e usa `tooling/dev/.env` para as
+credenciais locais. A primeira inicialização aplica as migrações e o seed
+`supabase/seed/dev.sql` com registros fictícios. A confirmação de e-mail
+automática faz parte apenas da configuração de desenvolvimento. Use contas
+de teste.
+
+Se o volume local foi criado por uma versão anterior, atualize a estrutura
+antes de iniciar a API desta versão. A atualização preserva o volume e os dados.
+
+```sh
+./tooling/dev/upgrade-v09.sh
+```
+
+O comando abaixo para os serviços e preserva o volume.
+
+```sh
+docker compose -f tooling/dev/compose.yaml down
+```
+
+O ambiente completo da Supabase CLI está em `supabase/config.toml`.
+Para usá-lo no lugar do Compose, rode `supabase start` da raiz e ajuste
+as URLs, o login dedicado da API e a chave pública do Flutter conforme
+o ambiente escolhido. A versão de referência da CLI está em
+`.supabase-version`.
+
+## 2. API NestJS e cliente Flutter
+
+Use outro terminal e execute os comandos a partir da raiz.
+
+```sh
+npm --prefix apps/api ci
+npm --prefix apps/api run build
+node --env-file=tooling/dev/.env apps/api/dist/main.js
+```
+
+A API local escuta em `http://127.0.0.1:3000`. A rota `/health`
+indica que o processo HTTP está respondendo. O contrato OpenAPI é gerado
+em `apps/api/dist/openapi.json`.
+
+```sh
+curl -fsS http://127.0.0.1:3000/health
+npm --prefix apps/api run openapi
+```
+
+| Onde | Variável | Uso |
+|---|---|---|
+| API | `DATABASE_URL` | URI PostgreSQL do login dedicado `meu_acervo_backend`. |
+| API | `SUPABASE_URL` | URL do projeto Supabase usado para autenticação. |
+| API | `SUPABASE_JWT_SECRET` | Segredo server-side somente para a configuração de JWT HS256. Para JWT assimétrico, a API usa o JWKS público do Supabase. |
+| API | `SUPABASE_JWT_ISSUER` | Override do emissor quando o ambiente usar um emissor diferente de `SUPABASE_URL/auth/v1`. |
+| API | `CLIENT_ORIGINS` | Origens Web autorizadas separadas por vírgulas. O Compose usa as origens locais na porta 8080. |
+| API | `HOST` e `PORT` | Endereço e porta em que o NestJS escuta. O padrão é `127.0.0.1:3000`. |
+| Flutter | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL` | URLs de Auth e da API e chave pública de Auth passadas no build ou no `flutter run`. |
+
+Use a senha do banco e o segredo HS256 somente no terminal do administrador
+e no ambiente da API. O cliente Flutter recebe a chave pública. Os comandos
+para iniciar o Flutter estão no [README do projeto](README.md).
+
+Teste de integração com PostgreSQL e dois usuários do Supabase Auth local.
+Execute a partir da raiz do projeto.
+
+```sh
+set -a
+. tooling/dev/.env
+set +a
+TEST_LIVE_AUTH=1 npm --prefix apps/api test
+npm --prefix apps/api run lint
+npm --prefix apps/api run typecheck
+```
+
+## 3. Valores ajustáveis
+
+O modelo comentado fica em `apps/api/.env.example`. Use
+`tooling/dev/.env` em desenvolvimento e as variáveis da API no deploy.
+Reinicie a API depois de alterar os valores.
+
+| Variável | Valor inicial e efeito |
+|---|---|
+| `XP_PER_CHAPTER` | `1`. Pontos por capítulo único lido pela primeira vez. |
+| `XP_PER_LEVEL` | `100`. Pontos exigidos por nível. Contas começam no nível 1. |
+| `LOAN_REMINDER_DELAY_HOURS` | `24`. Horas depois do vencimento até o lembrete interno de empréstimo. |
+| `MASCOT_BADGE_LEVEL`, `MASCOT_SCARF_LEVEL` e `MASCOT_CROWN_LEVEL` | `2`, `3` e `5`. Níveis de desbloqueio das recompensas de teste. |
+| `COVER_MAX_BYTES` | `4194304` (4 MiB). O limite pode ser aumentado até 5 MiB. |
+| `COVERS_DIRECTORY` | Diretório privado do backend para capas em desenvolvimento, como `tooling/dev/.covers`. |
+| `SUPABASE_STORAGE_SERVICE_ROLE_KEY` | Credencial de servidor para o bucket privado `meu-acervo-covers` no Supabase hospedado. Configure-a na API quando o ambiente hospedado usar Storage. |
+| `MP_AMOUNT_CENTS` | `1990` (R$ 19,90). Preço em centavos de real. |
+| `MP_FREQUENCY` e `MP_FREQUENCY_UNIT` | `1` e `months`. O plano aprovado cobra uma vez por mês. |
+| `MP_MODE` e `MP_ENABLE_LIVE` | `test` para homologação. Em produção, `live` requer habilitação explícita com `MP_ENABLE_LIVE=true`. |
+| `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET` | Valores do Mercado Pago mantidos no ambiente do backend. |
+| `MP_BACK_URL` | URL Web HTTPS de retorno à tela Premium após o checkout. |
+
+Alterar os valores de XP recalcula os pontos e níveis a partir do
+histórico de capítulos únicos. Alterar preço ou frequência afeta as
+novas contratações. Cada assinatura guarda o preço e a frequência com
+que foi criada.
+
+O plano Premium aprovado é de **R$ 19,90 por mês**. Os valores
+já estão preenchidos no modelo de ambiente. A ativação para
+homologação depende das credenciais de teste e da URL de retorno.
+
+Se o seu `tooling/dev/.env` foi criado pela v0.4, acrescente a linha
+`COVERS_DIRECTORY=tooling/dev/.covers` para testar capas localmente.
+Use o bucket privado no ambiente hospedado.
+
+## 4. Supabase hospedado — executar posteriormente
+
+Use a raiz da versão atual do repositório, onde existe
+`supabase/migrations/`. Instale a Supabase CLI. Substitua
+`SEU_PROJECT_REF` pelo identificador encontrado em **Settings → General**
+ou no endereço `https://supabase.com/dashboard/project/SEU_PROJECT_REF`.
+
+```sh
+supabase login
+supabase link --project-ref SEU_PROJECT_REF
+supabase migration list --linked
+supabase db push --linked --dry-run
+```
+
+Confirme o projeto, compare o histórico local com o remoto e confira a
+prévia. Se já houver tabelas do Meu Acervo criadas manualmente ou se o
+histórico divergir, reconcilie a estrutura antes de aplicar.
+
+Depois de revisar a prévia, aplique e confira as migrações.
+
+```sh
+supabase db push --linked
+supabase migration list --linked
+```
+
+O push aplica as migrações pendentes. O seed de demonstração fica no
+ambiente local. Faça a atualização do banco antes de iniciar uma API
+hospedada que dependa das novas tabelas.
+
+### Login PostgreSQL dedicado da API
+
+No painel **Connect** do Supabase, copie o host, a porta e o usuário
+administrativo da conexão direta ou do **Session pooler**. Execute na
+raiz do projeto, com `psql` instalado.
+
+```sh
+psql "host=SEU_HOST port=SUA_PORTA user=SEU_USUARIO_ADMIN dbname=postgres sslmode=require" -W \
+  -f tooling/supabase/provision-backend.sql \
+  -c '\password meu_acervo_backend'
+```
+
+O terminal pede primeiro a senha administrativa e depois uma senha para
+o login dedicado. Faça esta etapa no provisionamento inicial ou em uma
+rotação de senha planejada. O script cria um login sem privilégios
+administrativos, concede o papel `meu_acervo_api` e preserva o uso das
+políticas RLS pelo backend.
+
+A URI desse login, com TLS, vai em `DATABASE_URL` no ambiente do NestJS.
+Na conexão direta, o usuário é `meu_acervo_backend`. No Session pooler,
+normalmente é `meu_acervo_backend.SEUPROJECTREF`. Mantenha o host e a
+porta correspondentes ao modo de conexão exibido no painel.
+
+### Permissões de aplicação
+
+As chaves abaixo são atributos de `app_metadata` atribuídos pelo
+administrador no Supabase Auth. Cada capacidade pode ser concedida
+separadamente.
+
+- `meu_acervo_catalog_moderator` permite revisar solicitações e publicar
+  os metadados aprovados no catálogo global.
+- `meu_acervo_social_moderator` permite analisar denúncias do Social.
+- `meu_acervo_premium` habilita marcação de leitura por intervalo. Na v0.4,
+  o acesso também pode ser concedido manualmente pelo administrador.
+
+Exemplo para conceder somente moderação do catálogo, usando o UUID de uma
+conta que já existe. Substitua o UUID no SQL Editor antes de executar.
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
+  || '{"meu_acervo_catalog_moderator": true}'::jsonb
+where id = '00000000-0000-0000-0000-000000000000'::uuid;
+```
+
+A conta deve renovar a sessão para receber um JWT com a nova permissão.
+A aprovação publica os metadados do título e da edição. Exemplares e
+acervos pessoais mantêm a sua privacidade.
+
+
+## 5. Homologar Mercado Pago posteriormente
+
+Configure uma aplicação do Mercado Pago e o callback HTTPS
+`/billing/mercado-pago/webhook` na URL pública da API. Habilite as
+notificações de assinatura, fatura recorrente e pagamento. A API valida
+a assinatura da notificação e consulta o provedor antes de conceder
+acesso. Um pagamento aprovado mantém o acesso até sua vigência. O
+cancelamento encerra a renovação e o estorno revoga a vigência associada.
+
+Mantenha o valor e a frequência aprovados no ambiente da API e preencha
+a URL de retorno e as credenciais de teste. As credenciais de teste começam com `TEST-`.
+O checkout fica na Web. A disponibilidade de compra dentro das lojas
+móveis é uma etapa separada da homologação.
+
+### Referências do provedor
+
+- [Webhooks de assinaturas](https://www.mercadopago.com.br/developers/pt/docs/subscriptions/additional-content/your-integrations/notifications/webhooks)
+
+- [Assinatura com pagamento pendente](https://www.mercadopago.com.br/developers/pt/docs/subscriptions/integration-configuration/subscription-no-associated-plan/pending-payments)
+- [Consulta de fatura de assinatura](https://www.mercadopago.com.br/developers/pt/reference/online-payments/subscriptions/get-authorized-payment/get)
+
+### Recuperação de senha
+
+Configure o envio de e-mails no Supabase Auth e registre as URLs permitidas.
+O destino padrão na Web é a origem do aplicativo. No Android é
+`app.meuacervo://auth/recovery`. É possível substituir o destino com
+`--dart-define=AUTH_RECOVERY_REDIRECT=...`. Com PKCE, abra o link no mesmo
+navegador ou aplicativo que solicitou a recuperação.
+
+O ambiente local usa o Mailpit em http://127.0.0.1:55424. A configuração remota
+e a entrega real do e-mail serão validadas na homologação.
+
+### Administração Premium
+
+Conceda `meu_acervo_premium_admin: true` nos metadados de aplicação
+(`app_metadata`) da conta de suporte. Faça novo login para atualizar o
+token. O painel em Configurações permite conceder e revogar acesso manual
+por código de conta e consultar o histórico de ações. O preço de referência
+usa `MP_AMOUNT_CENTS` (padrão `1990`). Configure credenciais de teste e
+webhook do Mercado Pago para homologar cobrança real pelo provedor.
+
+Na v0.9, o painel inclui a consulta por código da conta. A exportação ZIP
+usa as mesmas configurações de armazenamento das capas privadas.

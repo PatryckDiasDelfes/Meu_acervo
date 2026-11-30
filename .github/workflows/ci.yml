@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Verificar OpenAPI atualizado
+        run: |
+          npm run openapi
+          if ! diff -u ../../docs/api/openapi.json dist/openapi.json; then
+            echo "OpenAPI desatualizado. Rode npm run openapi e atualize docs/api/openapi.json."
+            exit 1
+          fi
+      - run: npm audit --audit-level=high
+
+  flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/client
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        run: echo "flutter=$(cat ../../.flutter-version)" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.version.outputs.flutter }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build web --no-web-resources-cdn
+
+  supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        run: echo "supabase=$(cat .supabase-version)" >> "$GITHUB_OUTPUT"
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ steps.version.outputs.supabase }}
+      - run: supabase start
+        timeout-minutes: 12
+      - run: supabase db lint --local --level error --fail-on error
+      - run: supabase test db
+      - if: always()
+        run: supabase stop
+
+  fluxo-catalogo-acervo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci --prefix apps/api
+      - run: node tooling/dev/create-env.mjs
+      - run: docker compose -f tooling/dev/compose.yaml up -d
+      - name: Verificar autenticação, catálogo e acervo
+        run: |
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:55421/auth/v1/health > /dev/null
+          curl -fsS -D - -o /dev/null -X OPTIONS \
+            -H 'Origin: http://127.0.0.1:8080' \
+            -H 'Access-Control-Request-Method: POST' \
+            http://127.0.0.1:55421/auth/v1/signup | grep -i '^Access-Control-Allow-Origin: http://127.0.0.1:8080'
+          set -a
+          . tooling/dev/.env
+          set +a
+          TEST_LIVE_AUTH=1 npm --prefix apps/api test
+      - if: always()
+        run: docker compose -f tooling/dev/compose.yaml down -v
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Verificar segredos no histórico
+        run: docker run --rm --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git --redact /repo

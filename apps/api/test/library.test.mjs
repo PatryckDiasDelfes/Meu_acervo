@@ -1,0 +1,535 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { Pool } from 'pg';
+import { Database } from '../dist/database/database.module.js';
+import { test } from 'node:test';
+import { decodeJwt, SignJWT } from 'jose';
+import { createApplication } from '../dist/application.js';
+
+const startConfigured = Boolean(process.env.DATABASE_URL && process.env.SUPABASE_URL && process.env.SUPABASE_JWT_SECRET);
+
+async function createToken(accountId, claims) {
+  if (process.env.TEST_LIVE_AUTH === '1' && !claims) {
+    const response = await fetch(`${process.env.SUPABASE_URL}/auth/v1/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `test-${accountId}@example.com`, password: randomUUID() }),
+    });
+    assert.equal(response.status, 200, 'Criação de conta no Supabase Auth local');
+    return (await response.json()).access_token;
+  }
+
+  return new SignJWT({ role: 'authenticated', ...claims })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(accountId)
+    .setIssuer(process.env.SUPABASE_JWT_ISSUER ?? `${process.env.SUPABASE_URL}/auth/v1`)
+    .setAudience('authenticated')
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET));
+}
+
+test('mantém leitura, organização, empréstimos e acervos isolados entre contas', { skip: !startConfigured }, async () => {
+  const app = await createApplication(false);
+  try {
+    await app.listen(0, '127.0.0.1');
+    const url = await app.getUrl();
+    const [one, two] = await Promise.all([createToken(randomUUID()), createToken(randomUUID())]);
+    assert.ok(one && two);
+
+    async function request(path, token, body) {
+      const response = await fetch(`${url}${path}`, {
+        method: body === undefined ? 'GET' : 'PUT',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return {
+        status: response.status,
+        body: response.status === 204 ? null : await (
+          response.headers.get('content-type')?.includes('text/csv') ? response.text() :
+          response.headers.get('content-type')?.includes('image/webp') ? response.arrayBuffer() : response.json()
+        ),
+      };
+    }
+
+    assert.equal((await request('/collection/acervos')).status, 401);
+    assert.equal((await request('/collection/acervos', one + 'x')).status, 401);
+    const catalog = await request('/catalog/editions?q=Horizonte&category=manga', one);
+    assert.equal(catalog.status, 200);
+    assert.equal(catalog.body.items.length, 2);
+    assert.equal(catalog.body.items[0].workId, catalog.body.items[1].workId);
+    assert.notEqual(catalog.body.items[0].id, catalog.body.items[1].id);
+    const editionId = catalog.body.items[0].id;
+
+    const acervoId = randomUUID();
+    const acervo = `/collection/acervos/${acervoId}`;
+    assert.deepEqual(await request(acervo, one, { name: ' Estante do teste ' }), {
+      status: 200, body: { id: acervoId, name: 'Estante do teste' },
+    });
+    assert.equal((await request(acervo, two, { name: 'Outro' })).status, 409);
+    assert.deepEqual(await request('/collection/acervos', two), { status: 200, body: [] });
+    assert.equal((await request(`${acervo}/copies`, two)).status, 404);
+    assert.equal((await request('/account/export')).status, 401);
+    const accountExport = await request('/account/export', one);
+    assert.equal(accountExport.status, 200);
+    assert.equal(accountExport.body.data.acervos[0].id, acervoId);
+    assert.deepEqual((await request('/account/export', two)).body.data.acervos, []);
+    assert.equal((await request('/account/deletion', one, { confirmation: 'sim' })).status, 400);
+    assert.equal((await request('/billing/admin', one)).status, 403);
+
+    const registrationId = randomUUID();
+    const path = `${acervo}/registrations/${registrationId}`;
+    assert.equal((await request(path, one, { editionId, quantity: 0 })).status, 400);
+    assert.equal((await request(path, two, { editionId, quantity: 3 })).status, 404);
+    const attempts = await Promise.all([
+      request(path, one, { editionId, quantity: 3 }),
+      request(path, one, { editionId, quantity: 3 }),
+    ]);
+    assert.deepEqual(attempts.map(result => result.status), [200, 200]);
+    assert.equal((await request(path, one, { editionId, quantity: 2 })).status, 409);
+
+    const copies = await request(`${acervo}/copies?category=manga`, one);
+    assert.equal(copies.status, 200);
+    assert.deepEqual(copies.body.items.map(copy => copy.ordinal), [1, 2, 3]);
+    assert.equal(new Set(copies.body.items.map(copy => copy.id)).size, 3);
+    assert.ok(copies.body.items.every(copy => copy.edition.id === editionId));
+    assert.deepEqual(await request(`${acervo}/copies?category=book`, one), {
+      status: 200, body: { items: [], nextOffset: null },
+    });
+
+    const work = catalog.body.items[0].workId;
+    const reader = `/reading/works/${work}`;
+    const day = '2026-11-27';
+    const initial = (await request(reader, two)).body;
+    assert.equal(initial.chapters.length, 80);
+    const chapterTwo = initial.chapters[1].id;
+    const chapterEighty = initial.chapters[79].id;
+    for (const chapter of [chapterTwo, chapterEighty]) {
+      assert.equal((await request(`${reader}/chapters`, two, {
+        chapterIds: [chapter], read: true, day,
+      })).status, 204);
+    }
+    const masked = (await request(reader, two)).body;
+    assert.deepEqual(masked.chapters.filter(chapter => chapter.read).map(chapter => chapter.id), [chapterTwo, chapterEighty]);
+    assert.ok(masked.volumes.every(volume => !volume.completed));
+    const pages = `/reading/pages?day=${day}`;
+    assert.partialDeepStrictEqual((await request(pages, two)).body, {
+      catalogued: 80, automatic: 20, manual: 0, today: 20, manualToday: 0, goal: null,
+    });
+    assert.equal((await request('/reading/pages/manual', two, { day, pages: 9 })).status, 204);
+    assert.equal((await request('/reading/pages/goal', two, { pages: 30 })).status, 204);
+    const volume = masked.volumes.find(row => row.edition.startsWith('Tank'));
+    assert.equal((await request(`/reading/volumes/${volume.id}`, two, { day, read: true })).status, 204);
+    assert.ok((await request(reader, two)).body.volumes.find(row => row.id === volume.id).completed);
+    assert.partialDeepStrictEqual((await request(pages, two)).body, {
+      catalogued: 80, automatic: 40, manual: 9, today: 49, manualToday: 9, goal: 30,
+    });
+    assert.ok((await request(reader, one)).body.chapters.every(chapter => !chapter.read));
+
+    const nextDay = '2026-11-28';
+    const rereadUrl = `/reading/pages/rereads/${chapterTwo}`;
+    assert.equal((await request(rereadUrl, two, { day, recorded: true })).status, 400);
+    const mascotBefore = (await request('/mascot', two)).body.xp;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal((await request(rereadUrl, two, { day: nextDay, recorded: true })).status, 204);
+    }
+    assert.equal((await request('/mascot', two)).body.xp, mascotBefore);
+    assert.equal((await request('/reading/pages/manual', two, { day: nextDay, pages: 25, dailyTotal: true })).status, 204);
+    const following = (await request(`/reading/pages?day=${nextDay}`, two)).body;
+    assert.equal(following.rereadToday, initial.chapters[1].pages);
+    assert.equal(following.today, 25);
+    assert.deepEqual(following.history.at(-1), { day: nextDay, pages: 25 });
+    assert.equal((await request(rereadUrl, two, { day: nextDay, recorded: false })).status, 204);
+
+    const shelfId = randomUUID();
+    const secondShelf = randomUUID();
+    const copy = copies.body.items[0].id;
+    const location = `${acervo}/copies/${copy}/location`;
+    assert.equal((await request(`${acervo}/shelves/${shelfId}`, one, { name: 'Estante A' })).status, 200);
+    assert.equal((await request(`${acervo}/shelves/${secondShelf}`, one, { name: 'Estante B' })).status, 200);
+    assert.deepEqual((await request(location, one)).body, { shelf: null, loaned: false });
+    assert.equal((await request(location, one, { shelfId, expectedShelfId: null })).status, 200);
+    assert.equal((await request(location, two)).status, 404);
+    assert.equal((await request(location, one, { shelfId: secondShelf, expectedShelfId: null })).status, 409);
+
+    if (process.env.TEST_LIVE_AUTH === '1') {
+      const loan = `/loans/${randomUUID()}`;
+      const borrowerId = decodeJwt(two).sub;
+      const opened = await request(loan, one, { copyId: copy, borrowerId });
+      assert.equal(opened.status, 200);
+      assert.equal(opened.body.state, 'pending_receipt');
+      assert.deepEqual(await request(loan, one, { copyId: copy, borrowerId }), opened);
+      assert.equal((await request(`/loans/${randomUUID()}`, one, {
+        copyId: copy, borrowerId,
+      })).status, 409);
+      assert.ok((await request(location, one)).body.loaned);
+      assert.equal((await request('/account/deletion', one, { confirmation: 'EXCLUIR' })).status, 409);
+      const inbox = (await request('/loans/notifications', two)).body;
+      assert.equal(inbox.length, 1);
+      assert.equal(inbox[0].kind, 'pending_receipt');
+      assert.equal((await request(`/loans/notifications/${inbox[0].id}`, one, {})).status, 404);
+      assert.equal((await request(`/loans/notifications/${inbox[0].id}`, two, {})).status, 200);
+      assert.equal((await request(location, one, { shelfId: secondShelf, expectedShelfId: shelfId })).status, 409);
+      assert.equal((await request(`${loan}/state`, one, { action: 'received' })).status, 404);
+      assert.equal((await request(`${loan}/state`, two, { action: 'received' })).body.state, 'borrowed');
+      assert.equal((await request(`${loan}/state`, two, { action: 'request_return' })).body.state, 'return_requested');
+      assert.equal((await request(`${loan}/state`, one, { action: 'confirm_return' })).body.state, 'returned');
+      for (const [token,role] of [[one,'lender'],[two,'borrower']]) {
+        const exported = (await request('/account/export',token)).body.data.loans;
+        assert.equal(exported.length,1);
+        assert.partialDeepStrictEqual(exported[0],{role,state:'returned',copyId:role==='lender' ? copy : null});
+        assert.ok(!('owner_id' in exported[0]) && !('borrower_id' in exported[0]));
+      }
+
+      assert.equal((await request(location, one, { shelfId: secondShelf, expectedShelfId: shelfId })).body.shelf.id, secondShelf);
+
+      const requestUrl = `/loans/${randomUUID()}`;
+      const deadline = new Date(Date.now()+172800000).toISOString();
+      const scheduled = await request(requestUrl,one,{copyId:copy,borrowerId,dueAt:deadline});
+      assert.equal(scheduled.body.dueAt,deadline);
+      assert.equal((await request(requestUrl,two,{copyId:copy,borrowerId,dueAt:deadline})).status,400);
+      assert.equal((await request(requestUrl+'/state',two,{action:'request_cancellation'})).status,404);
+      assert.equal((await request(requestUrl+'/state',one,{action:'request_cancellation'})).body.state,'cancel_requested');
+      assert.equal((await request(requestUrl+'/state',one,{action:'confirm_cancellation'})).status,404);
+      assert.equal((await request(requestUrl+'/state',two,{action:'received'})).status,409);
+      assert.equal((await request(location,one)).body.loaned,true);
+      assert.ok((await request('/loans/notifications',two)).body.some(event => event.kind==='cancel_requested' && !event.read));
+      assert.equal((await request(requestUrl+'/state',two,{action:'confirm_cancellation'})).body.state,'cancelled');
+      assert.equal((await request(requestUrl+'/state',two,{action:'confirm_cancellation'})).body.state,'cancelled');
+      assert.equal((await request(location,one)).body.loaned,false);
+      assert.ok((await request('/loans/notifications',one)).body.some(event => event.kind==='cancelled' && !event.read));
+
+      const databaseUrl = new URL(process.env.DATABASE_URL);
+      if (databaseUrl.hostname==='127.0.0.1' && databaseUrl.port==='55432' && process.env.POSTGRES_PASSWORD) {
+        const id = randomUUID();
+        const reminderUrl = '/loans/' + id;
+        assert.equal((await request(reminderUrl,one,{copyId:copy,borrowerId,dueAt:deadline})).status,200);
+        assert.equal((await request(reminderUrl+'/state',two,{action:'received'})).status,200);
+        assert.equal((await request(reminderUrl+'/state',one,{action:'request_cancellation'})).status,409);
+        databaseUrl.username = 'postgres';
+        databaseUrl.password = process.env.POSTGRES_PASSWORD;
+        const admin = new Pool({connectionString:databaseUrl.toString()});
+        try {
+          const setHours = hours => admin.query(
+            'update loans.loans set due_at=now()-make_interval(hours=>$2) where id=$1',[id,hours]);
+          const enqueue = () => app.get(Database).asUser(decodeJwt(one).sub,db =>
+            db.query('select notifications.enqueue_overdue_loan_events($1)',[24]));
+          const overdue = async token => (await request('/loans/notifications',token)).body
+            .filter(event => event.kind==='overdue');
+          await setHours(23);
+          await enqueue();
+          assert.equal((await overdue(two)).length,0);
+          await setHours(25);
+          await Promise.all([enqueue(),enqueue()]);
+          assert.equal((await overdue(two)).length,1);
+          assert.equal((await overdue(one)).length,0);
+        } finally {
+          await admin.end();
+        }
+      }
+    }
+
+    const firstMascot = await request('/mascot', one, {});
+    assert.equal(firstMascot.status, 200);
+    assert.ok(firstMascot.body.personality);
+    assert.deepEqual(await request('/mascot', one, {}), firstMascot);
+
+    const file = await request(`${acervo}/transfer/json`, one);
+    assert.equal(file.body.items.length, 3);
+    assert.equal((await request(`${acervo}/transfer/json`, two)).status, 404);
+    assert.match((await request(`${acervo}/transfer/csv`, one)).body, /^exemplar_id,edicao_id/);
+    assert.deepEqual((await request(`${acervo}/transfer/preview`, one, file.body)).body, {
+      newItems: 0, existingItems: 3,
+    });
+    const otherAcervo = `/collection/acervos/${randomUUID()}`;
+    assert.equal((await request(otherAcervo, two, { name: 'Importado' })).status, 200);
+    assert.deepEqual((await request(`${otherAcervo}/transfer/preview`, two, file.body)).body, {
+      newItems: 3, existingItems: 0,
+    });
+    assert.equal((await request(`${otherAcervo}/copies`, two)).body.items.length, 0);
+    assert.deepEqual((await request(`${otherAcervo}/transfer/merge`, two, file.body)).body, {
+      newItems: 3, existingItems: 0,
+    });
+    assert.deepEqual((await request(`${otherAcervo}/transfer/merge`, two, file.body)).body, {
+      newItems: 0, existingItems: 3,
+    });
+    assert.equal((await request(`${otherAcervo}/copies`, two)).body.items.length, 3);
+
+    const moderator = await createToken(randomUUID(), { app_metadata: {
+      meu_acervo_catalog_moderator: true, meu_acervo_social_moderator: true,
+    }});
+    const fakeModerator = await createToken(randomUUID(), { user_metadata: {
+      meu_acervo_catalog_moderator: true, meu_acervo_social_moderator: true,
+    }});
+    const submissions = '/catalog/contributions';
+    const workId = randomUUID();
+    const manual = {
+      editionId: randomUUID(), title: `Manual ${workId}`, category: 'book', label: '1ª edição',
+    };
+    const createManual = await request(`${submissions}/${workId}`, one, manual);
+    assert.equal(createManual.status, 200);
+    assert.equal(createManual.body.isPrivate, true);
+    assert.deepEqual(await request(`${submissions}/${workId}`, one, manual), createManual);
+    const manualSearch = '/catalog/editions?q=' + encodeURIComponent(manual.title);
+    assert.equal((await request(manualSearch, two)).body.items.length, 0);
+    assert.equal((await request(`${acervo}/registrations/${randomUUID()}`, one, {
+      editionId: manual.editionId, quantity: 1,
+    })).status, 200);
+    assert.equal((await request(`${submissions}/${workId}/publication`, two, {})).status, 404);
+    assert.deepEqual((await request(`${submissions}/${workId}/publication`, one, {})).body, { status: 'pending' });
+    assert.equal((await request(`${submissions}/moderation`, fakeModerator)).status, 403);
+    assert.ok((await request(`${submissions}/moderation`, moderator)).body.some(row => row.workId === workId));
+    assert.equal((await request(`${submissions}/${workId}/review`, moderator, { status: 'approved' })).status, 200);
+    assert.equal((await request(manualSearch, two)).body.items[0].isPrivate, false);
+    assert.equal((await request(`${acervo}/copies`, two)).status, 404);
+
+
+    const communityPost = `/social/posts/${randomUUID()}`;
+    const privatePost = `/social/posts/${randomUUID()}`;
+    const communityCaption = `Comunidade ${randomUUID()}`;
+    const privateCaption = `Privado ${randomUUID()}`;
+    const feed = (token) => request('/social/feed', token).then(res => res.body.items);
+    assert.equal((await request('/social/preferences', one)).body.automatic, false);
+    assert.equal((await request(communityPost, one, { caption: communityCaption, visibility: 'community' })).status, 200);
+    assert.equal((await request(privatePost, one, { caption: privateCaption, visibility: 'private' })).status, 200);
+    assert.ok((await feed(one)).some(row => row.caption === privateCaption));
+    assert.ok((await feed(two)).some(row => row.caption === communityCaption));
+    assert.ok((await feed(two)).every(row => row.caption !== privateCaption));
+    assert.equal((await request(`${privatePost}/report`, two, { reason: 'Exemplo esperado de negação' })).status, 404);
+
+    assert.equal((await request('/social/preferences', two, { displayName: 'Leitor teste', automatic: true })).status, 200);
+    const firstChapter = initial.chapters[2].id;
+    assert.equal((await request(`${reader}/chapters`, two, { chapterIds: [firstChapter], read: true, day })).status, 204);
+    const automatic = (await feed(two)).find(row => row.kind === 'reading');
+    assert.ok(automatic && automatic.visibility === 'private');
+    assert.ok((await feed(one)).every(row => row.id !== automatic.id));
+    assert.equal((await request(`/social/posts/${automatic.id}/visibility`, two, { visibility: 'community' })).status, 200);
+    assert.ok((await feed(one)).some(row => row.id === automatic.id));
+
+    if (process.env.TEST_LIVE_AUTH === '1') {
+      const block = `/social/blocks/${decodeJwt(two).sub}`;
+      assert.equal((await request(block, one, { active: true })).status, 200);
+      assert.ok((await feed(two)).every(row => row.caption !== communityCaption));
+      assert.ok((await feed(one)).every(row => row.id !== automatic.id));
+      assert.equal((await request(block, one, { active: false })).status, 200);
+    }
+    assert.equal((await request(`${communityPost}/report`, two, { reason: 'Revisão de teste' })).status, 200);
+    assert.equal((await request('/social/moderation', fakeModerator)).status, 403);
+    const postId = communityPost.split('/').pop();
+    assert.ok((await request('/social/moderation', moderator)).body.some(row => row.activityId === postId));
+    assert.equal((await request(`/social/moderation/${postId}/${decodeJwt(two).sub}`, moderator, { decision: 'hidden' })).status, 200);
+    assert.ok((await feed(one)).every(row => row.id !== postId));
+    assert.ok((await feed(two)).every(row => row.id !== postId));
+    const range = { firstChapterId: chapterTwo, lastChapterId: chapterEighty, day, read: true };
+    assert.equal((await request(`${reader}/range`, two, range)).status, 403);
+    const premium = await createToken(randomUUID(), { app_metadata: { meu_acervo_premium: true } });
+    assert.equal((await request(`${reader}/range`, premium, range)).status, 204);
+    const premiumRead = (await request(reader, premium)).body.chapters.filter(row => row.read);
+    assert.equal(premiumRead.length, 79);
+    assert.equal(premiumRead[0].id, chapterTwo);
+    assert.equal(premiumRead.at(-1).id, chapterEighty);
+
+    const beforeXp = (await request('/mascot', two, {})).body.xp;
+    await request(`${reader}/chapters`, two, { chapterIds: [chapterTwo], read: false, day });
+    await request(`${reader}/chapters`, two, { chapterIds: [chapterTwo], read: true, day });
+    assert.equal((await request('/mascot', two, {})).body.xp, beforeXp);
+    assert.equal((await request('/mascot', premium, {})).body.xp, 79);
+    assert.equal((await request('/mascot', premium, {})).body.level, 1);
+    assert.equal((await request('/mascot/equipment',premium,{rewardId:'golden_crown'})).status,409);
+    const oldRewardXp = process.env.XP_PER_LEVEL;
+    try {
+      process.env.XP_PER_LEVEL='10';
+      const evolved = await request('/mascot/equipment',premium,{rewardId:'golden_crown'});
+      assert.equal(evolved.status,200);
+      assert.equal(evolved.body.equippedReward,'golden_crown');
+      assert.equal((await request('/mascot',premium,{})).body.equippedReward,'golden_crown');
+      assert.equal((await request('/mascot/equipment',premium,{rewardId:null})).body.equippedReward,null);
+    } finally {
+      if (oldRewardXp === undefined) delete process.env.XP_PER_LEVEL;
+      else process.env.XP_PER_LEVEL=oldRewardXp;
+    }
+
+    const oldXp = process.env.XP_PER_CHAPTER;
+    const oldLevel = process.env.XP_PER_LEVEL;
+    try {
+      process.env.XP_PER_CHAPTER='3';
+      process.env.XP_PER_LEVEL='50';
+      const configured = (await request('/mascot',premium,{})).body;
+      assert.deepEqual([configured.xp,configured.level,configured.xpPerLevel],[237,5,50]);
+    } finally {
+      if (oldXp === undefined) delete process.env.XP_PER_CHAPTER; else process.env.XP_PER_CHAPTER=oldXp;
+      if (oldLevel === undefined) delete process.env.XP_PER_LEVEL; else process.env.XP_PER_LEVEL=oldLevel;
+    }
+
+    const correction = `${submissions}/corrections/${randomUUID()}`;
+    const staleCorrection = `${submissions}/corrections/${randomUUID()}`;
+    assert.equal((await request(correction, two, {...manual, label: 'Edição corrigida'})).status, 200);
+    assert.equal((await request(staleCorrection, two, {...manual, label: 'Edição concorrente'})).status, 200);
+    assert.equal((await request(manualSearch, one)).body.items[0].label, manual.label);
+    assert.equal((await request(correction + '/review', two, { status: 'approved' })).status, 403);
+    assert.equal((await request(correction + '/review', moderator, { status: 'approved' })).status, 200);
+    assert.equal((await request(manualSearch, one)).body.items[0].label, 'Edição corrigida');
+    assert.equal((await request(staleCorrection + '/review', moderator, { status: 'approved' })).status, 409);
+    assert.equal((await request(manualSearch, one)).body.items[0].label, 'Edição corrigida');
+
+    const coverDirectory = await mkdtemp(join(tmpdir(),'meu-acervo-covers-'));
+    const configuredCoverDirectory = process.env.COVERS_DIRECTORY;
+    process.env.COVERS_DIRECTORY = coverDirectory;
+    try {
+      const cover = `/catalog/editions/${manual.editionId}/cover`;
+      const data = (await sharp({create:{width:12,height:20,channels:3,background:'#e7cb99'}}).png().toBuffer()).toString('base64');
+      assert.equal((await request(cover,one,{data:Buffer.from('texto').toString('base64')})).status,400);
+      assert.equal((await request(cover,one,{data})).status,200);
+      const image = await request(cover,one);
+      assert.equal(image.status,200);
+      assert.equal((await sharp(Buffer.from(image.body)).metadata()).format,'webp');
+      assert.equal((await request(cover,two)).status,404);
+      const oldLimit = process.env.COVER_MAX_BYTES;
+      process.env.COVER_MAX_BYTES='65536';
+      try {
+        assert.equal((await request('/catalog/covers/settings',one)).body.maxBytes,65536);
+        const tooLarge = Buffer.alloc(65537).toString('base64');
+        assert.equal((await request(cover,one,{data:tooLarge})).status,400);
+      } finally {
+        if (oldLimit === undefined) delete process.env.COVER_MAX_BYTES; else process.env.COVER_MAX_BYTES=oldLimit;
+      }
+    } finally {
+      if (configuredCoverDirectory === undefined) delete process.env.COVERS_DIRECTORY;
+      else process.env.COVERS_DIRECTORY=configuredCoverDirectory;
+      await rm(coverDirectory,{recursive:true,force:true});
+    }
+
+    const interactions = `/social/posts/${randomUUID()}`;
+    const interactionsId = interactions.split('/').pop();
+    assert.equal((await request(interactions,one,{caption:'Interações de teste',visibility:'community'})).status,200);
+    assert.equal((await request(interactions+'/like',two,{active:true})).status,200);
+    assert.equal((await request(interactions+'/like',two,{active:true})).status,200);
+    const comment = interactions + '/comments/' + randomUUID();
+    assert.equal((await request(comment,two,{message:'Vou ler esse título.'})).status,200);
+    assert.equal((await request(comment,two,{message:'Vou ler esse título.'})).status,200);
+    const liked = (await feed(two)).find(item => item.id === interactionsId);
+    assert.equal(liked.likeCount,1);
+    assert.equal(liked.commentCount,1);
+    assert.equal(liked.liked,true);
+    assert.equal((await request(comment+'/removal',one,{})).status,200);
+    assert.equal((await request(interactions+'/comments',one)).body.items.length,1);
+    if (process.env.TEST_LIVE_AUTH === '1') {
+      const owner = decodeJwt(one).sub;
+      assert.equal((await request('/social/following/'+owner,two,{active:true})).status,200);
+      assert.equal((await request('/social/following',two)).body[0].id,owner);
+      const followed = (await request('/social/feed?scope=following',two)).body.items;
+      assert.ok(followed.some(item => item.id === interactionsId && item.following));
+      assert.equal((await request('/social/blocks/'+decodeJwt(two).sub,one,{active:true})).status,200);
+      assert.equal((await request(interactions+'/comments',two)).status,404);
+      assert.ok((await feed(two)).every(item => item.id !== interactionsId));
+      const authorView = (await feed(one)).find(item => item.id === interactionsId);
+      assert.equal(authorView.commentCount,0);
+      assert.equal(authorView.likeCount,0);
+    }
+
+
+
+  } finally {
+    await app.close();
+  }
+});
+
+test('administra o Premium e exclui uma conta fictícia com revogação de sessões', {
+  skip: !startConfigured || process.env.TEST_LIVE_AUTH !== '1',
+}, async () => {
+  const app = await createApplication(false);
+  const directory = await mkdtemp(join(tmpdir(),'acervo-erase-'));
+  const existingDirectory = process.env.COVERS_DIRECTORY;
+  process.env.COVERS_DIRECTORY = directory;
+  try {
+    await app.listen(0,'127.0.0.1');
+    const base = await app.getUrl();
+    const email = `erase-${randomUUID()}@example.test`;
+    const password = randomUUID();
+    const auth = (path,body) => fetch(`${process.env.SUPABASE_URL}/auth/v1/${path}`, {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    });
+    const signup = await auth('signup',{email,password});
+    assert.equal(signup.status,200);
+    const {access_token: user} = await signup.json();
+    const target = decodeJwt(user).sub;
+    const admin = await createToken(randomUUID(),{app_metadata:{meu_acervo_premium_admin:true}});
+    const api = (path,token,body) => fetch(base+path,{
+      method:body ? 'PUT' : 'GET',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:body ? JSON.stringify(body) : undefined,
+    });
+    const library = `/collection/acervos/${randomUUID()}`;
+    assert.equal((await api(library,user,{name:'Acervo fictício'})).status,200);
+    const catalogue = await (await api('/catalog/editions?q=Horizonte',user)).json();
+    const edition = catalogue.items[0].id;
+    const image = await sharp({create:{width:16,height:16,channels:3,background:'#008068'}}).png().toBuffer();
+    assert.equal((await api(`/catalog/editions/${edition}/cover`,user,{data:image.toString('base64')})).status,200);
+    const privateCover = join(directory,target,edition+'.webp');
+    await access(privateCover);
+    const otherToken = await createToken(randomUUID());
+    const otherId = decodeJwt(otherToken).sub;
+    assert.equal((await api(`/catalog/editions/${edition}/cover`,otherToken,{data:image.toString('base64')})).status,200);
+    const archive = await api('/account/export/archive',user);
+    assert.equal(archive.status,200);
+    assert.equal(archive.headers.get('content-type'),'application/zip');
+    assert.match(archive.headers.get('cache-control'),/no-store/);
+    const path = join(directory,'export.zip');
+    await writeFile(path,Buffer.from(await archive.arrayBuffer()));
+    const entries = execFileSync('unzip',['-Z1',path],{encoding:'utf8'}).trim().split('\n');
+    assert.deepEqual(entries,['dados-da-conta.json',`capas/${edition}.webp`]);
+    const archiveJson = JSON.parse(execFileSync('unzip',['-p',path,'dados-da-conta.json'],{encoding:'utf8'}));
+    assert.equal(archiveJson.email,email);
+    assert.equal(archiveJson.data.acervos[0].name,'Acervo fictício');
+    const media = execFileSync('unzip',['-p',path,`capas/${edition}.webp`]);
+    assert.deepEqual(media,Buffer.from(await (await api(`/catalog/editions/${edition}/cover`,user)).arrayBuffer()));
+    assert.equal((await sharp(media).metadata()).format,'webp');
+
+    const postId = randomUUID();
+    assert.equal((await api(`/social/posts/${postId}`,user,{caption:'Post a apagar',visibility:'community'})).status,200);
+    const beforeFeed = await (await api('/social/feed',admin)).json();
+    assert.ok(beforeFeed.items.some(item=>item.id===postId));
+    const lookup = `/billing/admin/accounts/${target}`;
+    assert.equal((await api(lookup,user)).status,403);
+    assert.equal((await (await api(lookup,admin)).json()).manualUntil,null);
+    const grantPath = `/billing/admin/grants/${target}`;
+    assert.equal((await api(grantPath,user,{days:7})).status,403);
+    assert.equal((await api(grantPath,admin,{days:7})).status,200);
+    assert.equal((await (await api('/billing/status',user)).json()).premium,true);
+    const consulted = await (await api(lookup,admin)).json();
+    assert.equal(consulted.manualActive,true);
+    assert.ok(consulted.manualUntil);
+    assert.equal(consulted.legacy,false);
+    const dashboard = await (await api('/billing/admin',admin)).json();
+    assert.ok(dashboard.events.some(event=>event.accountId===target && event.validUntil));
+    assert.equal((await api(grantPath,admin,{days:0})).status,200);
+    assert.equal((await (await api('/billing/status',user)).json()).premium,false);
+    assert.equal((await api(grantPath,admin,{days:1})).status,200);
+
+    const erased = await api('/account/deletion',user,{confirmation:'EXCLUIR'});
+    assert.deepEqual(await erased.json(),{deleted:true});
+    await access(join(directory,otherId,edition+'.webp'));
+    await assert.rejects(access(privateCover),{code:'ENOENT'});
+    const afterFeed = await (await api('/social/feed',admin)).json();
+    assert.ok(!afterFeed.items.some(item=>item.id===postId));
+    assert.equal((await api('/account/export',user)).status,401);
+    assert.equal((await api(lookup,admin)).status,404);
+    assert.equal((await auth('token?grant_type=password',{email,password})).status,400);
+    assert.equal((await api(grantPath,admin,{days:7})).status,400);
+    const after = await (await api('/billing/admin',admin)).json();
+    assert.ok(!after.events.some(event=>event.accountId===target));
+  } finally {
+    if (existingDirectory === undefined) delete process.env.COVERS_DIRECTORY;
+    else process.env.COVERS_DIRECTORY = existingDirectory;
+    await app.close();
+    await rm(directory,{recursive:true,force:true});
+  }
+});

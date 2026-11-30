@@ -171,6 +171,7 @@ test('mantém leitura, organização, empréstimos e acervos isolados entre cont
         copyId: copy, borrowerId,
       })).status, 409);
       assert.ok((await request(location, one)).body.loaned);
+      assert.equal((await request('/account/deletion', one, { confirmation: 'EXCLUIR' })).status, 409);
       const inbox = (await request('/loans/notifications', two)).body;
       assert.equal(inbox.length, 1);
       assert.equal(inbox[0].kind, 'pending_receipt');

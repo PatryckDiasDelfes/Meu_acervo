@@ -23,15 +23,15 @@ export class AccountService {
         "select 1 from system.mp_subscriptions where status not in ('cancelled','failed')",
       );
       if (rowCount) throw new ConflictException('Cancele a renovação do Premium antes de excluir sua conta.');
-      try {
-        await db.query('select system.erase_current_account()');
-      } catch (error) {
-        if (error instanceof Error && (error as Error & { code?: string }).code === 'P0008') {
-          throw new ConflictException(error.message);
-        }
-        throw error;
+      const { rowCount: activeLoans } = await db.query(
+        "select 1 from loans.loans where owner_id=$1 and state not in ('returned','cancelled') limit 1",
+        [req.accountId],
+      );
+      if (activeLoans) {
+        throw new ConflictException('Existem empréstimos ativos. Resolva-os antes de excluir a conta.');
       }
       await this.covers.eraseAccount(req.accountId);
+      await db.query('select system.erase_current_account()');
       return { deleted: true };
     });
   }

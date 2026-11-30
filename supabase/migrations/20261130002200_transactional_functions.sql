@@ -11,7 +11,8 @@ declare
   v_owner uuid := nullif(pg_catalog.current_setting('meu_acervo.account_id', true), '')::uuid;
   v_loan loans.loans;
 begin
-  -- Share the lock with collection moves and other creates for the same copy.
+  -- Match the API's lock order: account first, then copy.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_owner::text, 8021));
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_copy_id::text, 1879));
 
   if not exists (
@@ -122,6 +123,7 @@ begin
   if account is null then
     raise exception 'Conta não identificada.' using errcode = 'P0007';
   end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(account::text, 8021));
   perform 1 from auth.users where id=account for update;
   if exists(select 1 from system.mp_subscriptions where owner_id=account and status not in ('cancelled','failed')) then
     raise exception 'Open subscription';

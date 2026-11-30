@@ -166,6 +166,10 @@ test('mantém leitura, organização, empréstimos e acervos isolados entre cont
       const opened = await request(loan, one, { copyId: copy, borrowerId });
       assert.equal(opened.status, 200);
       assert.equal(opened.body.state, 'pending_receipt');
+      assert.deepEqual(await request(loan, one, { copyId: copy, borrowerId }), opened);
+      assert.equal((await request(`/loans/${randomUUID()}`, one, {
+        copyId: copy, borrowerId,
+      })).status, 409);
       assert.ok((await request(location, one)).body.loaned);
       const inbox = (await request('/loans/notifications', two)).body;
       assert.equal(inbox.length, 1);

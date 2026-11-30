@@ -35,16 +35,15 @@ class LoanInput {
   @Matches(/(?:Z|[+-]\d{2}:\d{2})$/i)
   dueAt?: string;
 }
-const transitions = {
-  received: { from: 'pending_receipt', to: 'borrowed', actor: 'borrower_id' },
-  request_return: { from: 'borrowed', to: 'return_requested', actor: 'borrower_id' },
-  confirm_return: { from: 'return_requested', to: 'returned', actor: 'owner_id' },
-  request_cancellation: { from: 'pending_receipt', to: 'cancel_requested', actor: 'owner_id' },
-  confirm_cancellation: { from: 'cancel_requested', to: 'cancelled', actor: 'borrower_id' },
-} as const;
-const actions = Object.keys(transitions);
+const loanActions = [
+  'received',
+  'request_return',
+  'confirm_return',
+  'request_cancellation',
+  'confirm_cancellation',
+] as const;
 class LoanAction {
-  @ApiProperty({ enum: actions }) @IsIn(actions) action!: keyof typeof transitions;
+  @ApiProperty({ enum: loanActions }) @IsIn(loanActions) action!: typeof loanActions[number];
 }
 class Loan {
   @ApiProperty({ format: 'uuid' }) declare id: string;
@@ -93,6 +92,23 @@ class LoanEvent {
 
 const loanView = `id, copy_id "copyId", title, edition, state, due_at "dueAt",
  owner_id=nullif(current_setting('meu_acervo.account_id',true),'')::uuid "isLender"`;
+
+function loanError(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  switch ((error as Error & { code?: string }).code) {
+    case 'P0001':
+    case 'P0004':
+      return new NotFoundException(error.message);
+    case 'P0002':
+    case 'P0006':
+      return new ConflictException(error.message);
+    case 'P0003':
+    case 'P0005':
+      return new BadRequestException(error.message);
+    default:
+      return error;
+  }
+}
 
 @Injectable()
 class Organization {
@@ -180,43 +196,32 @@ class Organization {
           join catalog.editions e on e.id=r.edition_id join catalog.works w on w.id=e.work_id
           where c.id=$1`, [input.copyId]);
       if (!copy) throw new NotFoundException('Exemplar não encontrado.');
-      const { rows: [{ found }] } = await db.query<{ found: boolean }>(
-        'select loans.account_exists($1) found', [recipient]);
-      if (!found) throw new NotFoundException('Conta destinatária não encontrada.');
       const dueAt = input.dueAt ? new Date(input.dueAt) : null;
-      const { rows: [existing] } = await db.query<Loan>(
-        `select ${loanView} from loans.loans where id=$1 and borrower_id=$2 and copy_id=$3`,
-        [id, recipient, input.copyId]);
-      if (existing?.isLender) {
-        if (existing.dueAt?.getTime() !== dueAt?.getTime()) {
-          throw new ConflictException('O vencimento desse empréstimo já foi registrado.');
-        }
-        return existing;
-      }
-      if (dueAt && (!Number.isFinite(dueAt.getTime()) || dueAt.getTime() <= Date.now())) {
+      if (dueAt && !Number.isFinite(dueAt.getTime())) {
         throw new BadRequestException('Escolha um vencimento no futuro.');
       }
-      const { rows: [loan] } = await db.query<Loan>(
-        `insert into loans.loans(id,borrower_id,copy_id,title,edition,due_at)
-          values($1,$2,$3,$4,$5,$6) on conflict do nothing returning ${loanView}`,
-        [id, recipient, input.copyId, copy.title, copy.edition, dueAt]);
-      if (!loan) throw new ConflictException('Já existe um empréstimo aberto para este exemplar.');
-      return loan;
+      try {
+        const { rows: [loan] } = await db.query<Loan>(
+          `select ${loanView} from loans.create_loan($1,$2,$3,$4,$5,$6)`,
+          [id, input.copyId, recipient, copy.title, copy.edition, dueAt],
+        );
+        return loan;
+      } catch (error) {
+        throw loanError(error);
+      }
     });
   }
 
   transition(owner: string, id: string, action: LoanAction['action']): Promise<Loan> {
     return this.database.asUser(owner, async (db) => {
-      const { from, to, actor } = transitions[action];
-      const { rows: [loan] } = await db.query<Loan>(
-        `update loans.loans set state=$2, changed_at=now()
-          where id=$1 and state=$3 and ${actor}=$4 returning ${loanView}`, [id, to, from, owner]);
-      if (loan) return loan;
-      const { rows: [current] } = await db.query<Loan>(
-        `select ${loanView} from loans.loans where id=$1 and ${actor}=$2`, [id, owner]);
-      if (!current) throw new NotFoundException('Empréstimo não encontrado para esta ação.');
-      if (current.state !== to) throw new ConflictException('O empréstimo já está em outra etapa.');
-      return current;
+      try {
+        const { rows: [loan] } = await db.query<Loan>(
+          `select ${loanView} from loans.update_loan_state($1,$2)`, [id, action],
+        );
+        return loan;
+      } catch (error) {
+        throw loanError(error);
+      }
     });
   }
 

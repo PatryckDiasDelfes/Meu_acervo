@@ -32,6 +32,7 @@ class RestSocialRepository implements SocialRepository {
             likeCount: (p['likeCount'] as num?)?.toInt() ?? 0,
             commentCount: (p['commentCount'] as num?)?.toInt() ?? 0,
             following: p['following'] == true,
+            createdAt: DateTime.tryParse(p['createdAt'] as String? ?? ''),
           );
         }).toList(),
         nextOffset: data['nextOffset'] as int?,

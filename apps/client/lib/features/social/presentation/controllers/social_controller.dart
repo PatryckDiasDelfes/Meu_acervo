@@ -26,33 +26,37 @@ class SocialController extends ChangeNotifier {
     message = null;
     _safeNotify();
     try {
-      if (review) {
-        reports = await _repository.loadModerationReports();
-      } else {
-        final offset = append ? nextOffset : 0;
-        if (offset == null) return;
-        final page = await _repository.loadFeed(
-          offset,
-          followingOnly: followingOnly,
-        );
-        feed = append ? [...feed, ...page.items] : page.items;
-        nextOffset = page.nextOffset;
-        if (!append) {
-          final results = await Future.wait([
-            _repository.loadPreferences(),
-            _repository.loadBlocks(),
-            _repository.loadFollowing(),
-          ]);
-          preferences = results[0] as SocialPreferences;
-          blocks = results[1] as List<String>;
-          following = results[2] as List<SocialFollowedAccount>;
-        }
-      }
+      await _load(append: append);
     } on AppFailure catch (f) {
       message = f.message;
     } finally {
       busy = false;
       _safeNotify();
+    }
+  }
+
+  Future<void> _load({bool append = false}) async {
+    if (review) {
+      reports = await _repository.loadModerationReports();
+    } else {
+      final offset = append ? nextOffset : 0;
+      if (offset == null) return;
+      final page = await _repository.loadFeed(
+        offset,
+        followingOnly: followingOnly,
+      );
+      feed = append ? [...feed, ...page.items] : page.items;
+      nextOffset = page.nextOffset;
+      if (!append) {
+        final results = await Future.wait([
+          _repository.loadPreferences(),
+          _repository.loadBlocks(),
+          _repository.loadFollowing(),
+        ]);
+        preferences = results[0] as SocialPreferences;
+        blocks = results[1] as List<String>;
+        following = results[2] as List<SocialFollowedAccount>;
+      }
     }
   }
 
@@ -63,42 +67,42 @@ class SocialController extends ChangeNotifier {
   ) async {
     await _run(() async {
       await _repository.createPost(postId, caption, visibility);
-      await load();
+      await _load();
     });
   }
 
   Future<void> updatePreferences(String displayName, bool automatic) async {
     await _run(() async {
       await _repository.updatePreferences(displayName, automatic);
-      await load();
+      await _load();
     });
   }
 
   Future<void> toggleLike(SocialPost post) async {
     await _run(() async {
       await _repository.toggleLike(post.id, post.liked != true);
-      await load();
+      await _load();
     });
   }
 
   Future<void> toggleFollow(SocialPost post) async {
     await _run(() async {
       await _repository.toggleFollow(post.authorId, post.following != true);
-      await load();
+      await _load();
     });
   }
 
   Future<void> unfollow(String accountId) async {
     await _run(() async {
       await _repository.toggleFollow(accountId, false);
-      await load();
+      await _load();
     });
   }
 
   Future<void> toggleBlock(String accountId, bool active) async {
     await _run(() async {
       await _repository.toggleBlock(accountId, active);
-      await load();
+      await _load();
     });
   }
 
@@ -106,14 +110,14 @@ class SocialController extends ChangeNotifier {
     await _run(() async {
       final next = post.visibility == 'private' ? 'community' : 'private';
       await _repository.toggleVisibility(post.id, next);
-      await load();
+      await _load();
     });
   }
 
   Future<void> reportPost(String postId, String reason) async {
     await _run(() async {
       await _repository.reportPost(postId, reason);
-      await load();
+      await _load();
       message = 'Denúncia encaminhada para análise.';
     });
   }
@@ -125,7 +129,7 @@ class SocialController extends ChangeNotifier {
         report.reporterId,
         decision,
       );
-      await load();
+      await _load();
     });
   }
 

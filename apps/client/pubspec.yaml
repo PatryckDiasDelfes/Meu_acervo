@@ -20,6 +20,7 @@ dependencies:
   url_launcher: ^6.3.3
   file_saver: ^0.3.1
   shared_preferences: ^2.5.6
+  lucide_icons_flutter: ^4.0.5
 
 dev_dependencies:
   flutter_test:
@@ -34,3 +35,6 @@ flutter:
     - family: Space Grotesk
       fonts:
         - asset: assets/fonts/SpaceGrotesk.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf

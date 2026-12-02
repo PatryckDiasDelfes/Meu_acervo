@@ -1,7 +1,6 @@
-import 'dart:math';
-
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,15 +11,15 @@ import 'package:meu_acervo/core/network/acervo_api.dart';
 import 'package:meu_acervo/features/auth/presentation/controllers/session_controller.dart';
 import 'package:meu_acervo/features/catalog/domain/entities/category.dart';
 import 'package:meu_acervo/features/catalog/domain/entities/edition.dart';
+import 'package:meu_acervo/features/catalog/presentation/controllers/cover_previews_controller.dart';
 import 'package:meu_acervo/features/catalog/presentation/widgets/cover_dialog.dart';
+import 'package:meu_acervo/features/catalog/presentation/widgets/cover_thumbnail.dart';
 import 'package:meu_acervo/features/collection/domain/entities/acervo.dart';
 import 'package:meu_acervo/features/collection/domain/entities/copy.dart';
 import 'package:meu_acervo/features/collection/presentation/controllers/library_controller.dart';
 import 'package:meu_acervo/features/collection/presentation/widgets/copy_actions_dialog.dart';
 import 'package:meu_acervo/features/collection/presentation/widgets/transfer_dialog.dart';
 import 'package:meu_acervo/features/contributions/presentation/pages/contribution_page.dart';
-import 'package:meu_acervo/shared/greetings.dart';
-import 'package:meu_acervo/shared/widgets/page_meter.dart';
 
 class WorkspacePage extends StatefulWidget {
   const WorkspacePage({super.key});
@@ -32,7 +31,6 @@ class WorkspacePage extends StatefulWidget {
 class _WorkspacePageState extends State<WorkspacePage> {
   final _query = TextEditingController();
   bool _showCatalog = false;
-  late final Future<String> _greeting;
   static const _shortcuts = {
     '/paginometro': 'Paginômetro',
     '/mascote': 'Mascote',
@@ -41,13 +39,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
   };
   final _preferences = SharedPreferencesAsync();
   String? _shortcut;
-  int _meterRevision = 0;
-
-  Future<void> _openAndRefreshMeter(String path) async {
-    await context.push(path);
-    if (mounted) setState(() => _meterRevision++);
-  }
-
   String get _shortcutKey =>
       'shortcut_${context.read<SessionController>().session?.user.id}';
 
@@ -100,36 +91,48 @@ class _WorkspacePageState extends State<WorkspacePage> {
   @override
   void initState() {
     super.initState();
-    final session = context.read<SessionController>().session;
-    final name = session?.user.email
-        ?.split('@')
-        .first
-        .split(RegExp(r'[._+-]'))
-        .first;
-    _greeting = _pickGreeting(session?.user.id, name);
     _loadShortcut();
+    _loadDisplayMode();
   }
 
-  Future<String> _pickGreeting(String? account, String? name) async {
-    final preferences = SharedPreferencesAsync();
-    final key = 'last_greeting_$account';
-    final picker = const GreetingPicker();
-    String phrase;
+  bool _grid = true;
+  int _preferredColumns = 6;
+
+  String get _viewKey =>
+      'collection_grid_${context.read<SessionController>().session?.user.id}';
+
+  String get _columnsKey => '${_viewKey}_columns';
+
+  Future<void> _loadDisplayMode() async {
     try {
-      final previous = await preferences.getString(key);
-      phrase = picker.pick(
-        DateTime.now(),
-        previous: previous,
-        random: Random(),
-      );
-      await preferences.setString(key, phrase);
+      final grid = await _preferences.getBool(_viewKey);
+      final columns = await _preferences.getInt(_columnsKey);
+      if (!mounted) return;
+      setState(() {
+        _grid = grid ?? _grid;
+        _preferredColumns = columns?.clamp(3, 6) ?? _preferredColumns;
+      });
     } catch (_) {
-      phrase = picker.pick(DateTime.now(), previous: null, random: Random());
+      // Keep the default if local preferences are unavailable.
     }
-    return phrase.replaceFirst(
-      '{name}',
-      name == null || name.isEmpty ? 'leitor' : name,
-    );
+  }
+
+  Future<void> _setDisplayMode(bool grid) async {
+    setState(() => _grid = grid);
+    try {
+      await _preferences.setBool(_viewKey, grid);
+    } catch (_) {
+      // The view can still be used without local preferences.
+    }
+  }
+
+  Future<void> _setColumns(int columns) async {
+    setState(() => _preferredColumns = columns);
+    try {
+      await _preferences.setInt(_columnsKey, columns);
+    } catch (_) {
+      // The view can still be used without local preferences.
+    }
   }
 
   @override
@@ -171,12 +174,14 @@ class _WorkspacePageState extends State<WorkspacePage> {
     if (library.selected != null) await _register(saved);
   }
 
-  void _cover(Edition edition) {
+  Future<void> _cover(Edition edition) async {
     final api = context.read<AcervoApi>();
-    showDialog<void>(
+    final previews = context.read<CoverPreviewsController>();
+    await showDialog<void>(
       context: context,
       builder: (_) => CoverDialog(edition: edition, api: api),
     );
+    if (mounted) previews.invalidate(edition.id);
   }
 
   Future<void> _correct(Edition edition) async {
@@ -284,8 +289,14 @@ class _WorkspacePageState extends State<WorkspacePage> {
     final library = context.watch<LibraryController>();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Meu Acervo'),
+        title: const Text('Acervo'),
         actions: [
+          if (_shortcut case final route?)
+            IconButton(
+              tooltip: _shortcuts[route]!,
+              onPressed: () => context.push(route),
+              icon: const Icon(Icons.bolt),
+            ),
           PopupMenuButton<String>(
             tooltip: 'Configurações',
             onSelected: (value) async {
@@ -339,58 +350,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
           const SizedBox(width: 12),
         ],
       ),
-      bottomNavigationBar: BottomAppBar(
-        height: MediaQuery.sizeOf(context).width < 450 ? 112 : null,
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            PopupMenuButton<String>(
-              tooltip: 'Menu',
-              onSelected: (route) => context.push(route),
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: '/emprestimos',
-                  child: Text('Empréstimos'),
-                ),
-                PopupMenuItem(value: '/mascote', child: Text('Mascote')),
-                PopupMenuItem(value: '/premium', child: Text('Premium')),
-                PopupMenuItem(
-                  value: '/solicitacoes',
-                  child: Text('Solicitações do catálogo'),
-                ),
-              ],
-              icon: const Icon(Icons.menu),
-            ),
-            TextButton.icon(
-              onPressed: null,
-              icon: const Icon(Icons.collections_bookmark),
-              label: const Text('Acervo'),
-            ),
-            TextButton.icon(
-              onPressed: () => _openAndRefreshMeter('/leitura'),
-              icon: const Icon(Icons.menu_book),
-              label: const Text('Leitura'),
-            ),
-            TextButton.icon(
-              onPressed: () => context.push('/social'),
-              icon: const Icon(Icons.groups_outlined),
-              label: const Text('Social'),
-            ),
-            if (_shortcut case final route?)
-              IconButton(
-                tooltip: _shortcuts[route]!,
-                onPressed: () => _openAndRefreshMeter(route),
-                icon: Icon(switch (route) {
-                  '/paginometro' => Icons.insights,
-                  '/mascote' => Icons.pets,
-                  '/emprestimos' => Icons.swap_horiz,
-                  _ => Icons.person,
-                }),
-              ),
-          ],
-        ),
-      ),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -407,23 +366,6 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ),
                   child: Column(
                     children: [
-                      FutureBuilder<String>(
-                        future: _greeting,
-                        builder: (context, snapshot) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              snapshot.data ?? '',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                        ),
-                      ),
-                      PageMeterPreview(
-                        key: ValueKey(_meterRevision),
-                        api: context.read<AcervoApi>(),
-                      ),
                       if (!desktop)
                         SegmentedButton<bool>(
                           selected: {_showCatalog},
@@ -461,6 +403,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
   }
 
   Widget _acervoPanel(LibraryController library) {
+    final items = library.collection?.items ?? const <Copy>[];
+    final colors = Theme.of(context).colorScheme;
     return _Panel(
       title: 'Seu acervo',
       action: OutlinedButton(
@@ -520,18 +464,100 @@ class _WorkspacePageState extends State<WorkspacePage> {
             const _Notice(
               message: 'Nenhum exemplar nesta seleção. Adicione uma edição pelo catálogo.',
             ),
-          for (final copy in library.collection?.items ?? const <Copy>[])
-            _EditionTile(
-              key: ValueKey(copy.id),
-              edition: copy.edition,
-              cover: () => _cover(copy.edition),
-              details: 'Exemplar ${copy.ordinal} de ${copy.quantity}',
-              open: () => showDialog<void>(
-                context: context,
-                builder: (_) =>
-                    CopyActionsDialog(acervo: library.selected!, copy: copy),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${items.length} ${items.length == 1 ? 'exemplar na seleção' : 'exemplares na seleção'}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<bool>(
+                selected: {_grid},
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? colors.secondary
+                        : colors.surfaceContainerHigh,
+                  ),
+                  foregroundColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? colors.onSecondary
+                        : colors.onSurface,
+                  ),
+                ),
+                segments: const [
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(LucideIcons.grid2x2),
+                    label: Text('Grade'),
+                  ),
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(LucideIcons.list),
+                    label: Text('Lista'),
+                  ),
+                ],
+                onSelectionChanged: (selection) =>
+                    _setDisplayMode(selection.single),
               ),
             ),
+            if (_grid)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: DropdownButton<int>(
+                  value: _preferredColumns,
+                  items: [
+                    for (final columns in [3, 4, 5, 6])
+                      DropdownMenuItem(
+                        value: columns,
+                        child: Text('$columns colunas'),
+                      ),
+                  ],
+                  onChanged: (columns) {
+                    if (columns != null) _setColumns(columns);
+                  },
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
+          if (_grid && items.isNotEmpty)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = (constraints.maxWidth / 122).floor().clamp(
+                  2,
+                  6,
+                );
+                final width =
+                    (constraints.maxWidth - (columns - 1) * 8) / columns;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 16,
+                  children: [
+                    for (final copy in items)
+                      SizedBox(
+                        key: ValueKey(copy.id),
+                        width: width,
+                        child: _CopyCard(
+                          copy: copy,
+                          onTap: () => _openCopy(library, copy),
+                          onCover: () => _cover(copy.edition),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            )
+          else
+            for (final copy in items)
+              _EditionTile(
+                key: ValueKey(copy.id),
+                edition: copy.edition,
+                cover: () => _cover(copy.edition),
+                details: 'Exemplar ${copy.ordinal} de ${copy.quantity}',
+                open: () => _openCopy(library, copy),
+              ),
           if (library.isLoadingCollection) const LinearProgressIndicator(),
           if (library.collectionError case final message?)
             _Notice(message: message, retry: library.loadCopies)
@@ -543,6 +569,19 @@ class _WorkspacePageState extends State<WorkspacePage> {
             ),
         ],
       ],
+    );
+  }
+
+  void _openCopy(LibraryController library, Copy copy) {
+    final acervo = library.selected;
+    if (acervo == null) return;
+    final previews = context.read<CoverPreviewsController>();
+    showDialog<void>(
+      context: context,
+      builder: (_) => ChangeNotifierProvider.value(
+        value: previews,
+        child: CopyActionsDialog(acervo: acervo, copy: copy),
+      ),
     );
   }
 
@@ -598,7 +637,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
             edition: edition,
             cover: () => _cover(edition),
             correction: edition.isPrivate ? null : () => _correct(edition),
-            open: () => _openAndRefreshMeter(
+            open: () => context.push(
               Uri(
                 path: '/leitura',
                 queryParameters: {
@@ -685,6 +724,80 @@ class _Categories extends StatelessWidget {
   );
 }
 
+class _CopyCard extends StatelessWidget {
+  const _CopyCard({
+    required this.copy,
+    required this.onTap,
+    required this.onCover,
+  });
+
+  final Copy copy;
+  final VoidCallback onTap;
+  final VoidCallback onCover;
+
+  @override
+  Widget build(BuildContext context) {
+    final edition = copy.edition;
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Tooltip(
+          message: 'Abrir ${edition.title}',
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: AspectRatio(
+                aspectRatio: 2 / 3,
+                child: CoverThumbnail(
+                  editionId: edition.id,
+                  title: edition.title,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                edition.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleSmall,
+              ),
+            ),
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Opções de ${edition.title}',
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: onTap,
+                  child: const Text('Abrir exemplar'),
+                ),
+                PopupMenuItem(
+                  value: onCover,
+                  child: const Text('Capa privada'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        Text(
+          edition.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: text.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
 class _EditionTile extends StatelessWidget {
   const _EditionTile({
     super.key,
@@ -725,6 +838,16 @@ class _EditionTile extends StatelessWidget {
         ),
         child: ListTile(
           onTap: open,
+          leading: details == null
+              ? null
+              : SizedBox(
+                  width: 38,
+                  height: 54,
+                  child: CoverThumbnail(
+                    editionId: edition.id,
+                    title: edition.title,
+                  ),
+                ),
           title: Text(edition.title),
           subtitle: Text(details == null ? metadata : '$metadata\n$details'),
           trailing:

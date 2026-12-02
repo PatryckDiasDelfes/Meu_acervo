@@ -43,12 +43,20 @@ class ReadingPages {
     this.manualToday,
     required this.dailyTotal,
     this.history,
+    this.automaticToday,
+    this.rereadToday,
+    this.total,
+    this.catalogued,
   });
   final int today;
   final int? goal;
   final int? manualToday;
   final bool dailyTotal;
   final List<ReadingDayEntry>? history;
+  final int? automaticToday;
+  final int? rereadToday;
+  final int? total;
+  final int? catalogued;
 }
 
 class ReadingDayEntry {

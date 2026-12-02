@@ -135,11 +135,14 @@ class _ReadingPageState extends State<ReadingPage> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Voltar ao acervo',
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/'),
-        ),
+        leading: !widget.meterOnly && !context.canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Voltar ao acervo',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () =>
+                    context.canPop() ? context.pop() : context.go('/'),
+              ),
         title: Text(widget.meterOnly ? 'Paginômetro' : 'Leitura'),
       ),
       body: Center(
@@ -163,13 +166,7 @@ class _ReadingPageState extends State<ReadingPage> {
                 PageMeter(
                   isToday: c.day == pageMeterDay(),
                   showHistory: widget.meterOnly,
-                  pages: {
-                    'today': c.pages!.today,
-                    if (c.pages!.goal != null) 'goal': c.pages!.goal,
-                    if (c.pages!.manualToday != null)
-                      'manualToday': c.pages!.manualToday,
-                    'dailyTotal': c.pages!.dailyTotal,
-                  },
+                  pages: c.pages!,
                   onRegister: c.busy ? null : () => _editPages(false),
                   onGoal: c.busy ? null : () => _editPages(true),
                 ),

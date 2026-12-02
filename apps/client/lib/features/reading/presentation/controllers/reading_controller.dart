@@ -44,7 +44,7 @@ class ReadingController extends ChangeNotifier {
       if (workId == null) {
         await _loadWorks();
       } else {
-        await loadProgress();
+        await _loadProgress();
       }
     });
   }
@@ -61,7 +61,7 @@ class ReadingController extends ChangeNotifier {
       workTitle = title;
       progress = null;
       works = {};
-      await loadProgress();
+      await _loadProgress();
     });
   }
 

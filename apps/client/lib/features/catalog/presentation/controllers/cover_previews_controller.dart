@@ -1,0 +1,24 @@
+import 'package:flutter/foundation.dart';
+import 'package:meu_acervo/features/catalog/domain/repositories/cover_repository.dart';
+
+class CoverPreviewsController extends ChangeNotifier {
+  CoverPreviewsController(this._repository);
+
+  final CoverRepository _repository;
+  final _covers = <String, Future<Uint8List?>>{};
+
+  Future<Uint8List?> load(String editionId) {
+    final cached = _covers.remove(editionId);
+    final request = cached ?? _repository.load(editionId);
+    _covers[editionId] = request;
+    if (_covers.length > 32) {
+      _covers.remove(_covers.keys.first);
+    }
+    return request;
+  }
+
+  void invalidate(String editionId) {
+    _covers.remove(editionId);
+    notifyListeners();
+  }
+}

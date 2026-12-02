@@ -1,9 +1,11 @@
 import 'package:meu_acervo/features/collection/domain/entities/acervo.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:meu_acervo/features/catalog/presentation/widgets/cover_thumbnail.dart';
 import 'package:meu_acervo/features/collection/domain/entities/copy.dart';
 import 'package:meu_acervo/features/loans/domain/repositories/organization_repository.dart';
 import 'package:meu_acervo/features/loans/presentation/controllers/organization_controller.dart';
@@ -146,9 +148,38 @@ class _CopyActionsDialogState extends State<CopyActionsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${widget.copy.edition.label} · Exemplar ${widget.copy.ordinal} de ${widget.copy.quantity}',
+              Row(
+                children: [
+                  SizedBox(
+                    width: 88,
+                    height: 132,
+                    child: CoverThumbnail(
+                      editionId: widget.copy.edition.id,
+                      title: widget.copy.edition.title,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.copy.edition.label,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          'Exemplar ${widget.copy.ordinal} de ${widget.copy.quantity}',
+                        ),
+                        if (widget.copy.edition.publisher case final publisher?)
+                          Text(publisher),
+                        if (widget.copy.edition.isbn case final isbn?)
+                          Text('ISBN $isbn'),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 12),
               if (c.busy) const LinearProgressIndicator(),
               if (c.message case final message?)
                 Padding(
@@ -162,7 +193,12 @@ class _CopyActionsDialogState extends State<CopyActionsDialog> {
                 )
               else ...[
                 const SizedBox(height: 16),
-                Text('Estante atual: ${shelf?.name ?? 'Sem estante'}'),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(LucideIcons.mapPin),
+                  title: const Text('Localização'),
+                  subtitle: Text(shelf?.name ?? 'Sem estante'),
+                ),
                 const SizedBox(height: 12),
                 if (loaned) ...[
                   const Text('Exemplar indisponível durante o empréstimo.'),
@@ -222,6 +258,11 @@ class _CopyActionsDialogState extends State<CopyActionsDialog> {
                     child: const Text('Criar estante'),
                   ),
                   const Divider(),
+                  Text(
+                    'Emprestar exemplar',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: _borrower,
                     enabled: !c.busy,

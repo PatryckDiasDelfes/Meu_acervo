@@ -1,0 +1,47 @@
+import 'dart:typed_data';
+
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:meu_acervo/features/catalog/presentation/controllers/cover_previews_controller.dart';
+
+class CoverThumbnail extends StatelessWidget {
+  const CoverThumbnail({
+    super.key,
+    required this.editionId,
+    required this.title,
+  });
+
+  final String editionId;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<CoverPreviewsController>();
+    final colors = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: colors.secondaryContainer,
+      child: Center(
+        child: Icon(LucideIcons.bookOpen, color: colors.onSecondaryContainer),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: FutureBuilder<Uint8List?>(
+        future: controller.load(editionId),
+        builder: (context, snapshot) {
+          if (snapshot.data case final cover?) {
+            return Image.memory(
+              cover,
+              fit: BoxFit.cover,
+              semanticLabel: 'Capa de $title',
+              errorBuilder: (_, _, _) => placeholder,
+            );
+          }
+          return placeholder;
+        },
+      ),
+    );
+  }
+}

@@ -1,0 +1,171 @@
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:meu_acervo/core/theme/theme_controller.dart';
+import 'package:meu_acervo/features/auth/presentation/controllers/session_controller.dart';
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeController>();
+    final session = context.watch<SessionController>();
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Configurações')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text('Aparência', style: text.titleLarge),
+              const SizedBox(height: 8),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Tema do aplicativo', style: text.titleMedium),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final choice in const [
+                            (mode: ThemeMode.light, label: 'Claro'),
+                            (mode: ThemeMode.dark, label: 'Escuro'),
+                            (mode: ThemeMode.system, label: 'Automático'),
+                          ])
+                            ChoiceChip(
+                              label: Text(choice.label),
+                              selected: theme.mode == choice.mode,
+                              onSelected: (_) async {
+                                try {
+                                  await theme.select(choice.mode);
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Não foi possível salvar o tema neste dispositivo.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text('Leitura', style: text.titleLarge),
+              const SizedBox(height: 8),
+              Card(
+                child: ListTile(
+                  leading: const Icon(LucideIcons.target),
+                  title: const Text('Meta diária'),
+                  subtitle: const Text('Abrir o Paginômetro'),
+                  onTap: () => context.push('/paginometro'),
+                  trailing: const Icon(LucideIcons.chevronRight),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text('Conta e comunidade', style: text.titleLarge),
+              const SizedBox(height: 8),
+              Card(
+                child: Column(
+                  children: [
+                    for (final link in [
+                      (
+                        icon: LucideIcons.shield,
+                        label: 'Conta e privacidade',
+                        path: '/conta',
+                      ),
+                      (
+                        icon: LucideIcons.users,
+                        label: 'Controles da comunidade',
+                        path: '/social',
+                      ),
+                      (
+                        icon: LucideIcons.arrowLeftRight,
+                        label: 'Empréstimos',
+                        path: '/emprestimos',
+                      ),
+                      (
+                        icon: LucideIcons.pawPrint,
+                        label: 'Mascote',
+                        path: '/mascote',
+                      ),
+                      (
+                        icon: LucideIcons.library,
+                        label: 'Solicitações do catálogo',
+                        path: '/solicitacoes',
+                      ),
+                      (
+                        icon: LucideIcons.star,
+                        label: 'Meu Acervo Premium',
+                        path: '/premium',
+                      ),
+                      if (session.isPremiumAdmin)
+                        (
+                          icon: LucideIcons.settings,
+                          label: 'Administração Premium',
+                          path: '/admin/premium',
+                        ),
+                    ])
+                      ListTile(
+                        leading: Icon(link.icon),
+                        title: Text(link.label),
+                        trailing: const Icon(LucideIcons.chevronRight),
+                        onTap: () => context.push(link.path),
+                      ),
+                    ListTile(
+                      leading: const Icon(LucideIcons.logOut),
+                      title: const Text('Sair da conta'),
+                      onTap: () async {
+                        try {
+                          await session.signOut();
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Não foi possível sair da conta.',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text('Sobre o Meu Acervo', style: text.titleLarge),
+              const SizedBox(height: 8),
+              const Card(
+                child: ListTile(
+                  leading: Icon(LucideIcons.bookOpen),
+                  title: Text('Meu Acervo'),
+                  subtitle: Text(
+                    'Biblioteca pessoal, leitura e comunidade literária.',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

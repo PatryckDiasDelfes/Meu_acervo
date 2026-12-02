@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -7,8 +8,12 @@ import 'package:meu_acervo/features/social/domain/entities/social.dart';
 import 'package:meu_acervo/features/social/domain/repositories/social_repository.dart';
 import 'package:meu_acervo/features/social/presentation/controllers/social_controller.dart';
 
+import 'package:meu_acervo/features/home/presentation/widgets/home_header.dart';
+
 class SocialPage extends StatefulWidget {
-  const SocialPage({super.key});
+  const SocialPage({super.key, this.home = false});
+
+  final bool home;
 
   @override
   State<SocialPage> createState() => _SocialPageState();
@@ -16,10 +21,14 @@ class SocialPage extends StatefulWidget {
 
 class _SocialPageState extends State<SocialPage> {
   late final SocialController _controller;
+  late final Future<String> _greeting;
 
   @override
   void initState() {
     super.initState();
+    if (widget.home) {
+      _greeting = HomeHeader.pickGreeting(context.read<SessionController>());
+    }
     _controller = SocialController(context.read<SocialRepository>());
     _controller.addListener(_onUpdate);
     _controller.load();
@@ -113,7 +122,7 @@ class _SocialPageState extends State<SocialPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Social'),
+        title: Text(widget.home ? 'Meu Acervo' : 'Social'),
         actions: [
           IconButton(
             tooltip: 'Atualizar feed',
@@ -128,6 +137,7 @@ class _SocialPageState extends State<SocialPage> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (widget.home) HomeHeader(greeting: _greeting),
               if (isModerator)
                 SegmentedButton<bool>(
                   selected: {c.review},
@@ -205,13 +215,19 @@ class _SocialPageState extends State<SocialPage> {
                     ),
                   ],
                 ),
-                SwitchListTile(
-                  title: const Text('Somente contas que sigo'),
-                  value: c.followingOnly,
-                  onChanged: c.busy
+                const SizedBox(height: 12),
+                SegmentedButton<bool>(
+                  selected: {c.followingOnly},
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('Seguindo')),
+                    ButtonSegment(value: false, label: Text('Comunidade')),
+                  ],
+                  onSelectionChanged: c.busy
                       ? null
-                      : (v) => _controller.setFollowingOnly(v),
+                      : (selection) =>
+                            _controller.setFollowingOnly(selection.single),
                 ),
+                const SizedBox(height: 12),
                 if (c.following.isNotEmpty)
                   ExpansionTile(
                     title: const Text('Contas que sigo'),
@@ -266,14 +282,46 @@ class _SocialPageState extends State<SocialPage> {
   Widget _activity(SocialPost post) {
     final c = _controller;
     final private = post.visibility == 'private';
+    final date = post.createdAt?.toLocal();
     return Card(
+      margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '${post.author} · ${post.kind == 'reading' ? 'Leitura' : 'Publicação'} · ${private ? 'Privada' : 'Comunidade'}',
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  child: Text(
+                    post.author.trim().isEmpty
+                        ? '?'
+                        : post.author.trim().characters.first.toUpperCase(),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        post.author,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        [
+                          post.kind == 'reading' ? 'Leitura' : 'Publicação',
+                          if (private) 'Privada',
+                          if (date != null)
+                            MaterialLocalizations.of(context)
+                                .formatShortDate(date),
+                        ].join(' · '),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -285,7 +333,10 @@ class _SocialPageState extends State<SocialPage> {
                 TextButton.icon(
                   onPressed: c.busy ? null : () => _controller.toggleLike(post),
                   icon: Icon(
-                    post.liked ? Icons.favorite : Icons.favorite_border,
+                    LucideIcons.heart,
+                    color: post.liked
+                        ? Theme.of(context).colorScheme.error
+                        : null,
                   ),
                   label: Text(
                     '${post.liked ? 'Descurtir' : 'Curtir'} · ${post.likeCount}',

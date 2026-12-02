@@ -1,5 +1,6 @@
 import 'package:meu_acervo/features/auth/presentation/controllers/session_controller.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -79,6 +80,14 @@ class _LoansPageState extends State<LoansPage> {
     final code = context.read<SessionController>().session?.user.id;
     final pending = c.notifications.where((n) => !n.read).toList();
 
+    final active = c.loans
+        .where((loan) => loan.state != 'returned' && loan.state != 'cancelled')
+        .toList();
+    final history = c.loans.where(
+      (loan) => loan.state == 'returned' || loan.state == 'cancelled',
+    );
+    final text = Theme.of(context).textTheme;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Empréstimos'),
@@ -96,6 +105,18 @@ class _LoansPageState extends State<LoansPage> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (c.loans.isNotEmpty) ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(LucideIcons.arrowLeftRight),
+                    title: Text(
+                      '${active.length} ${active.length == 1 ? 'empréstimo ativo' : 'empréstimos ativos'}',
+                    ),
+                    subtitle: const Text('Acompanhe recebimentos e devoluções'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               if (code != null)
                 OutlinedButton(
                   onPressed: () async {
@@ -142,7 +163,18 @@ class _LoansPageState extends State<LoansPage> {
               ],
               if (c.loans.isEmpty && !c.busy)
                 const ListTile(title: Text('Nenhum empréstimo registrado.')),
-              for (final loan in c.loans) _loanCard(loan),
+              if (active.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text('Em andamento', style: text.titleLarge),
+                const SizedBox(height: 8),
+                for (final loan in active) _loanCard(loan),
+              ],
+              if (history.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text('Histórico', style: text.titleLarge),
+                const SizedBox(height: 8),
+                for (final loan in history) _loanCard(loan),
+              ],
             ],
           ),
         ),

@@ -54,6 +54,19 @@ class RestReadingRepository implements ReadingRepository {
         goal: (data['goal'] as num?)?.toInt(),
         manualToday: (data['manualToday'] as num?)?.toInt(),
         dailyTotal: data['dailyTotal'] == true,
+        automaticToday: (data['automaticToday'] as num?)?.toInt(),
+        rereadToday: (data['rereadToday'] as num?)?.toInt(),
+        total:
+            ((data['automatic'] as num?) ?? 0).toInt() +
+            ((data['manual'] as num?) ?? 0).toInt(),
+        catalogued: (data['catalogued'] as num?)?.toInt(),
+        history: (data['history'] as List?)?.map((row) {
+          final entry = row as Map<String, dynamic>;
+          return ReadingDayEntry(
+            day: entry['day'] as String,
+            pages: (entry['pages'] as num).toInt(),
+          );
+        }).toList(),
       );
     } catch (e) {
       throw mapError(e);

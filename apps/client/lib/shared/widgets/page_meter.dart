@@ -1,7 +1,8 @@
-import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart';
+import 'dart:math';
 
-import 'package:meu_acervo/core/network/acervo_api.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:meu_acervo/features/reading/domain/entities/reading.dart';
 
 String pageMeterDay() => DateTime.now().toIso8601String().substring(0, 10);
 
@@ -15,7 +16,7 @@ class PageMeter extends StatelessWidget {
     this.showHistory = false,
   });
 
-  final Map<String, dynamic> pages;
+  final ReadingPages pages;
   final VoidCallback? onRegister;
   final VoidCallback? onGoal;
   final bool isToday;
@@ -23,147 +24,139 @@ class PageMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final goal = pages['goal'] as num?;
-    final today = pages['today'] as num;
-    final total = (pages['automatic'] as num) + (pages['manual'] as num);
-    final history = pages['history'] as List<dynamic>? ?? const [];
-    final weeklyTotal = history.fold<num>(
-      0,
-      (sum, day) => sum + (day['pages'] as num),
-    );
-    final busiestDay = history.fold<num>(
-      1,
-      (max, day) => (day['pages'] as num) > max ? day['pages'] as num : max,
-    );
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final goal = pages.goal;
+    final progress = goal != null && goal > 0
+        ? (pages.today / goal).clamp(0.0, 1.0)
+        : 0.0;
+    final history = pages.history ?? const [];
+    final highest = history.fold(1, (total, entry) => max(total, entry.pages));
+    final automatic = pages.automaticToday;
+    final total = pages.total;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Paginômetro', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(
-              '$today páginas ${isToday ? 'hoje' : 'no dia selecionado'}',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            Text(
-              '$total páginas lidas no total · ${pages['catalogued']} catalogadas nas obras acompanhadas',
-            ),
-            Text(
-              '${pages['automaticToday']} automáticas · ${pages['rereadToday']} de releitura · ${today - (pages['automaticToday'] as num)} manuais adicionadas',
-            ),
-            if (goal != null) ...[
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: (today / goal).clamp(0, 1).toDouble(),
-                semanticsLabel: 'Meta diária',
-                semanticsValue: '$today de $goal páginas',
-              ),
-              Text('Meta diária de $goal páginas'),
-            ],
-            if (showHistory && history.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                'Últimos 7 dias',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              Text('$weeklyTotal páginas no período'),
-              const SizedBox(height: 6),
-              for (final day in history)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
+            Text('Paginômetro', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                SizedBox.square(
+                  dimension: 68,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    fit: StackFit.expand,
                     children: [
-                      SizedBox(
-                        width: 90,
-                        child: Text(
-                          MaterialLocalizations.of(context).formatShortDate(
-                            DateTime.parse(day['day'] as String),
-                          ),
+                      ExcludeSemantics(
+                        child: CircularProgressIndicator(
+                          value: progress,
+                          color: colors.secondary,
+                          backgroundColor: colors.surfaceContainerHigh,
+                          strokeWidth: 6,
                         ),
                       ),
-                      Expanded(
-                        child: ExcludeSemantics(
-                          child: LinearProgressIndicator(
-                            value: (day['pages'] as num) / busiestDay,
-                            minHeight: 5,
-                            borderRadius: BorderRadius.circular(6),
+                      Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${pages.today}',
+                            style: theme.textTheme.titleLarge,
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 92,
-                        child: Text(
-                          '${day['pages']} páginas',
-                          textAlign: TextAlign.end,
                         ),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${pages.today} páginas ${isToday ? 'hoje' : 'no dia selecionado'}',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      if (goal == null)
+                        const Text('Meta diária opcional')
+                      else if (goal > 0 && pages.today >= goal)
+                        Text('Meta de $goal páginas alcançada!'),
+                      if (goal != null && (goal <= 0 || pages.today < goal))
+                        Text('Meta diária de $goal páginas'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (showHistory && (total != null || automatic != null)) ...[
+              const SizedBox(height: 12),
+              if (total != null)
+                Text(
+                  '$total páginas lidas · ${pages.catalogued ?? 0} catalogadas',
+                ),
+              if (automatic != null)
+                Text(
+                  '$automatic automáticas · ${pages.rereadToday ?? 0} de releitura · ${pages.today - automatic} manuais adicionadas',
+                ),
             ],
-            if (onRegister != null || onGoal != null)
-              Wrap(
-                spacing: 8,
+            if (showHistory && history.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Text('Últimos 7 dias', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  TextButton(
-                    onPressed: onRegister,
-                    child: const Text('Registrar páginas'),
-                  ),
-                  TextButton(
-                    onPressed: onGoal,
-                    child: const Text('Editar meta'),
-                  ),
+                  for (final day in history)
+                    Expanded(
+                      child: Tooltip(
+                        message: '${day.day} · ${day.pages} páginas',
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Column(
+                            children: [
+                              Text(
+                                '${day.pages}',
+                                style: theme.textTheme.labelSmall,
+                              ),
+                              const SizedBox(height: 4),
+                              FractionallySizedBox(
+                                widthFactor: .72,
+                                child: Container(
+                                  height: max(4, 48 * day.pages / highest),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(4),
+                                    color: colors.primaryContainer,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                day.day.substring(8),
+                                style: theme.textTheme.labelSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
+            ],
+            if (onRegister != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: onRegister,
+                icon: const Icon(LucideIcons.plus),
+                label: const Text('Registrar páginas'),
+              ),
+            ],
+            if (onGoal != null)
+              TextButton(onPressed: onGoal, child: const Text('Editar meta')),
           ],
         ),
       ),
     );
   }
-}
-
-class PageMeterPreview extends StatefulWidget {
-  const PageMeterPreview({super.key, required this.api});
-
-  final AcervoApi api;
-  @override
-  State<PageMeterPreview> createState() => _PageMeterPreviewState();
-}
-
-class _PageMeterPreviewState extends State<PageMeterPreview> {
-  late var _pages = _load();
-
-  Future<Map<String, dynamic>> _load() async =>
-      await widget.api.request('reading/pages', query: {'day': pageMeterDay()})
-          as Map<String, dynamic>;
-
-  Future<void> _open() async {
-    await context.push('/paginometro');
-    if (mounted) setState(() => _pages = _load());
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
-    future: _pages,
-    builder: (context, snapshot) {
-      if (snapshot.data case final pages?) {
-        return ListTile(
-          dense: true,
-          leading: const Icon(Icons.insights),
-          title: const Text('Paginômetro'),
-          subtitle: Text('${pages['today']} páginas hoje'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _open,
-        );
-      }
-      return TextButton.icon(
-        onPressed: _open,
-        icon: const Icon(Icons.insights),
-        label: const Text('Abrir Paginômetro'),
-      );
-    },
-  );
 }

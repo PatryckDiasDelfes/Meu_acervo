@@ -11,6 +11,7 @@ class SocialPost {
     required this.likeCount,
     required this.commentCount,
     required this.following,
+    this.createdAt,
   });
   final String id;
   final String author;
@@ -23,6 +24,7 @@ class SocialPost {
   final int likeCount;
   final int commentCount;
   final bool following;
+  final DateTime? createdAt;
 }
 
 class SocialFeedPage {

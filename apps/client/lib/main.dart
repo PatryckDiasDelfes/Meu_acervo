@@ -9,10 +9,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:meu_acervo/core/config/app_config.dart';
 import 'package:meu_acervo/core/network/acervo_api.dart';
 import 'package:meu_acervo/core/theme/app_theme.dart';
+import 'package:meu_acervo/core/theme/theme_controller.dart';
 import 'package:meu_acervo/features/account/presentation/pages/account_page.dart';
 import 'package:meu_acervo/features/auth/presentation/controllers/session_controller.dart';
 import 'package:meu_acervo/features/auth/presentation/pages/recovery_page.dart';
 import 'package:meu_acervo/features/auth/presentation/pages/sign_in_page.dart';
+import 'package:meu_acervo/features/catalog/data/repositories/rest_cover_repository.dart';
+import 'package:meu_acervo/features/catalog/presentation/controllers/cover_previews_controller.dart';
 import 'package:meu_acervo/features/collection/data/repositories/rest_library_repository.dart';
 import 'package:meu_acervo/features/collection/presentation/controllers/library_controller.dart';
 import 'package:meu_acervo/features/collection/presentation/pages/workspace_page.dart';
@@ -36,6 +39,10 @@ import 'package:meu_acervo/features/social/data/repositories/rest_social_reposit
 import 'package:meu_acervo/features/social/domain/repositories/social_repository.dart';
 import 'package:meu_acervo/features/social/presentation/pages/social_page.dart';
 
+import 'package:meu_acervo/features/profile/presentation/pages/profile_page.dart';
+import 'package:meu_acervo/features/settings/presentation/pages/settings_page.dart';
+import 'package:meu_acervo/shared/widgets/acervo_navigation.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!AppConfig.isConfigured) {
@@ -51,15 +58,22 @@ Future<void> main() async {
     MeuAcervoApp(
       auth: Supabase.instance.client.auth,
       apiUrl: AppConfig.apiBaseUrl,
+      appearance: await ThemeController.load(),
     ),
   );
 }
 
 class MeuAcervoApp extends StatefulWidget {
-  const MeuAcervoApp({super.key, required this.auth, required this.apiUrl});
+  const MeuAcervoApp({
+    super.key,
+    required this.auth,
+    required this.apiUrl,
+    required this.appearance,
+  });
 
   final GoTrueClient auth;
   final String apiUrl;
+  final ThemeController appearance;
 
   @override
   State<MeuAcervoApp> createState() => _MeuAcervoAppState();
@@ -116,13 +130,6 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
         path: '/paginometro',
         builder: (_, _) => const ReadingPage(meterOnly: true),
       ),
-      GoRoute(
-        path: '/leitura',
-        builder: (_, state) => ReadingPage(
-          initialWork: state.uri.queryParameters['obra'],
-          initialTitle: state.uri.queryParameters['titulo'],
-        ),
-      ),
       GoRoute(path: '/emprestimos', builder: (_, _) => const LoansPage()),
       GoRoute(path: '/mascote', builder: (_, _) => const MascotPage()),
       GoRoute(
@@ -136,18 +143,72 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
         builder: (_, _) => PremiumPage(api: _api),
       ),
 
-      // Acervo principal
-      GoRoute(
-        path: '/',
-        builder: (_, _) => ChangeNotifierProvider(
+      StatefulShellRoute.indexedStack(
+        builder: (_, state, navigationShell) => AcervoNavigation(
           key: ValueKey(_session.session?.user.id),
-          create: (_) {
-            final controller = LibraryController(RestLibraryRepository(_api));
-            unawaited(controller.initialize());
-            return controller;
-          },
-          child: const WorkspacePage(),
+          location: state.uri.path,
+          child: navigationShell,
         ),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/acervo',
+                builder: (_, _) => MultiProvider(
+                  providers: [
+                    ChangeNotifierProvider(
+                      create: (_) {
+                        final controller = LibraryController(
+                          RestLibraryRepository(_api),
+                        );
+                        unawaited(controller.initialize());
+                        return controller;
+                      },
+                    ),
+                    ChangeNotifierProvider(
+                      create: (_) =>
+                          CoverPreviewsController(RestCoverRepository(_api)),
+                    ),
+                  ],
+                  child: const WorkspacePage(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/leitura',
+                builder: (_, state) => ReadingPage(
+                  key: ValueKey(state.uri.queryParameters['obra']),
+                  initialWork: state.uri.queryParameters['obra'],
+                  initialTitle: state.uri.queryParameters['titulo'],
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/',
+                builder: (_, _) => const SocialPage(home: true),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(path: '/perfil', builder: (_, _) => const ProfilePage()),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/configuracoes',
+                builder: (_, _) => const SettingsPage(),
+              ),
+            ],
+          ),
+        ],
       ),
 
       GoRoute(path: '/entrar', builder: (_, _) => const SignInPage()),
@@ -160,6 +221,7 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
     child: MultiProvider(
       providers: [
         Provider<AcervoApi>.value(value: _api),
+        ChangeNotifierProvider<ThemeController>.value(value: widget.appearance),
         Provider<ReadingRepository>.value(value: _readingRepository),
         Provider<OrganizationRepository>.value(value: _orgRepository),
         Provider<SocialRepository>.value(value: _socialRepository),
@@ -168,16 +230,19 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
               RestContributionsRepository(ContributionsRemoteDataSource(_api)),
         ),
       ],
-      child: MaterialApp.router(
-        title: 'Meu Acervo',
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('pt', 'BR'),
-        supportedLocales: const [Locale('pt', 'BR')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        themeMode: ThemeMode.system,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        routerConfig: _router,
+      child: ListenableBuilder(
+        listenable: widget.appearance,
+        builder: (context, _) => MaterialApp.router(
+          title: 'Meu Acervo',
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          themeMode: widget.appearance.mode,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          routerConfig: _router,
+        ),
       ),
     ),
   );
@@ -186,6 +251,7 @@ class _MeuAcervoAppState extends State<MeuAcervoApp> {
   void dispose() {
     _router.dispose();
     _session.dispose();
+    widget.appearance.dispose();
     _http.close();
     super.dispose();
   }

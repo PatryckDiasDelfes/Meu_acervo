@@ -1,4 +1,23 @@
-create role meu_acervo_api nologin nobypassrls;
+DO $migration$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_roles
+        WHERE rolname = 'meu_acervo_api'
+    ) THEN
+        EXECUTE 'CREATE ROLE meu_acervo_api NOLOGIN NOBYPASSRLS';
+
+    ELSIF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_roles
+        WHERE rolname = 'meu_acervo_api'
+          AND (rolcanlogin OR rolbypassrls)
+    ) THEN
+        RAISE EXCEPTION
+            'A role meu_acervo_api existe com propriedades incompatíveis.';
+    END IF;
+END;
+$migration$;
 grant usage on schema catalog, collection to meu_acervo_api;
 
 create table catalog.works (

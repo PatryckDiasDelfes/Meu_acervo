@@ -41,7 +41,7 @@ select
     from pg_catalog.pg_proc p
     where p.proowner = r.oid
   ) as owned_function_count
-from pg_catalog.pg_roles r
+from pg_catalog.pg_authid r
 where r.rolname in ('meu_acervo_api', 'meu_acervo_backend')
 order by r.rolname;
 

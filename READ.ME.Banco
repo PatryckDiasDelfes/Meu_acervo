@@ -251,7 +251,7 @@ Quando não for possível usar Codespaces, terminal, Supabase CLI ou `psql`,
 o primeiro passo é consultar o estado do projeto sem alterar o banco.
 
 1. Abra o projeto no Supabase Dashboard e entre em **SQL Editor**.
-2. Abra o arquivo [`tooling/supabase/preflight-hosted.sql`](../tooling/supabase/preflight-hosted.sql)
+2. Abra o arquivo [`tooling/supabase/preflight-hosted.sql`](tooling/supabase/preflight-hosted.sql)
    nesta branch, copie todo o conteúdo e cole em uma nova consulta.
 3. Execute a consulta. Ela é somente leitura: não cria, altera ou remove
    roles, schemas, tabelas ou dados.

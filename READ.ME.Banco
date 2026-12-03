@@ -243,3 +243,31 @@ webhook do Mercado Pago para homologar cobrança real pelo provedor.
 
 Na v0.9, o painel inclui a consulta por código da conta. A exportação ZIP
 usa as mesmas configurações de armazenamento das capas privadas.
+
+
+## 6. Diagnóstico do Supabase hospedado pelo navegador
+
+Quando não for possível usar Codespaces, terminal, Supabase CLI ou `psql`,
+o primeiro passo é consultar o estado do projeto sem alterar o banco.
+
+1. Abra o projeto no Supabase Dashboard e entre em **SQL Editor**.
+2. Abra o arquivo [`tooling/supabase/preflight-hosted.sql`](../tooling/supabase/preflight-hosted.sql)
+   nesta branch, copie todo o conteúdo e cole em uma nova consulta.
+3. Execute a consulta. Ela é somente leitura: não cria, altera ou remove
+   roles, schemas, tabelas ou dados.
+4. Confira os resultados antes de qualquer implantação.
+
+**Atenção à role `meu_acervo_api`:** ela foi criada manualmente no projeto
+remoto, mas a primeira migration (`20261127000100_catalog_and_collection.sql`)
+também tenta criá-la. Não execute `supabase db push` até reconciliar esse
+conflito. Use os contadores de dependências do diagnóstico para confirmar
+o estado da role; não a remova nem altere às cegas.
+
+O script `provision-backend.sql` usa comandos específicos do cliente
+`psql` (como `\\set`) e não deve ser colado diretamente no SQL Editor.
+A senha do login dedicado `meu_acervo_backend` deve ser configurada por
+um procedimento separado e seguro. Nunca coloque senhas, tokens ou URLs
+de conexão com credenciais em arquivos versionados ou mensagens de chat.
+
+**Não aplique o seed `supabase/seed/dev.sql` no banco hospedado:** ele
+contém dados fictícios de desenvolvimento.
